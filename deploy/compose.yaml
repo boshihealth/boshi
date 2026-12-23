@@ -1,0 +1,171 @@
+# Boshi Health: self-hosted stack.
+#
+# Start:  cd deploy && ./scripts/generate-env.sh && docker compose up -d
+# All settings and secrets come from deploy/.env (see .env.example). Nothing secret lives in this file.
+#
+# Versions are pinned on purpose. Do not change them by hand: Medplum cannot skip minor
+# versions when upgrading, so upgrades go through Boshi releases (and later `boshi update`).
+#
+# Based on Medplum's docker-compose.full-stack.yml, with these changes:
+#   - exact image versions instead of `latest`
+#   - all passwords from .env (Medplum's sample hard-codes them)
+#   - Postgres and Valkey are not published to the host; only the app and API ports are,
+#     and only on BOSHI_BIND_ADDRESS (127.0.0.1 by default)
+#   - the default super admin login is set from .env, so the publicly known default never exists
+#   - public sign-up is off (a family server is invite-only)
+#   - uploaded files are stored in a volume (made writable for Medplum), so they survive updates
+#   - a fixed signing key for file links, so they keep working after a restart
+#   - Medplum's admin app only runs with `--profile admin` (troubleshooting, and until our family app exists)
+
+name: boshi
+
+services:
+  postgres:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: medplum
+      POSTGRES_DB: medplum
+      POSTGRES_PASSWORD: ${BOSHI_DB_PASSWORD:?Set BOSHI_DB_PASSWORD in deploy/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    command:
+      # Settings from Medplum's reference compose file.
+      - postgres
+      - -c
+      - listen_addresses=*
+      - -c
+      - statement_timeout=60000
+      - -c
+      - default_transaction_isolation=REPEATABLE READ
+      - -c
+      - shared_preload_libraries=pg_stat_statements,auto_explain
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U medplum -d medplum']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  valkey:
+    # Open-source, Redis-compatible cache and job queue (what Medplum ships with).
+    image: valkey/valkey:8.1.13
+    restart: unless-stopped
+    environment:
+      VALKEY_PASSWORD: ${BOSHI_CACHE_PASSWORD:?Set BOSHI_CACHE_PASSWORD in deploy/.env}
+      REDISCLI_AUTH: ${BOSHI_CACHE_PASSWORD}
+    # $$ defers expansion to the container, so the password is not written into the compose config.
+    command: ['sh', '-c', 'exec valkey-server --requirepass "$$VALKEY_PASSWORD"']
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-off job: the uploads volume is created owned by root, but Medplum runs as user 1000.
+  binary-permissions:
+    image: busybox:1.37.0
+    restart: 'no'
+    command: ['chown', '-R', '1000:1000', '/data']
+    volumes:
+      - binary-data:/data
+
+  medplum-server:
+    image: medplum/medplum-server:5.3.1
+    restart: unless-stopped
+    depends_on:
+      binary-permissions:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    ports:
+      - '${BOSHI_BIND_ADDRESS:-127.0.0.1}:${BOSHI_SERVER_PORT:-8103}:8103'
+    command: ['env']
+    environment:
+      MEDPLUM_PORT: 8103
+      MEDPLUM_BASE_URL: ${BOSHI_SERVER_ORIGIN:-http://localhost:8103}/
+      MEDPLUM_APP_BASE_URL: ${BOSHI_APP_ORIGIN:-http://localhost:3000}/
+      MEDPLUM_STORAGE_BASE_URL: ${BOSHI_SERVER_ORIGIN:-http://localhost:8103}/storage/
+      MEDPLUM_ALLOWED_ORIGINS: ${BOSHI_APP_ORIGIN:-http://localhost:3000}
+
+      MEDPLUM_DATABASE_HOST: postgres
+      MEDPLUM_DATABASE_PORT: 5432
+      MEDPLUM_DATABASE_DBNAME: medplum
+      MEDPLUM_DATABASE_USERNAME: medplum
+      MEDPLUM_DATABASE_PASSWORD: ${BOSHI_DB_PASSWORD}
+
+      MEDPLUM_REDIS_HOST: valkey
+      MEDPLUM_REDIS_PORT: 6379
+      MEDPLUM_REDIS_PASSWORD: ${BOSHI_CACHE_PASSWORD}
+
+      # Super admin created on first start. Set here so Medplum's public default
+      # (admin@example.com / medplum_admin) is never created.
+      MEDPLUM_DEFAULT_SUPER_ADMIN_EMAIL: ${BOSHI_ADMIN_EMAIL:?Set BOSHI_ADMIN_EMAIL in deploy/.env}
+      MEDPLUM_DEFAULT_SUPER_ADMIN_PASSWORD: ${BOSHI_ADMIN_PASSWORD:?Set BOSHI_ADMIN_PASSWORD in deploy/.env}
+      # Server-to-server client used by Boshi's first-run setup (never sent to a browser).
+      MEDPLUM_DEFAULT_SUPER_ADMIN_CLIENT_ID: ${BOSHI_SETUP_CLIENT_ID:?Set BOSHI_SETUP_CLIENT_ID in deploy/.env}
+      MEDPLUM_DEFAULT_SUPER_ADMIN_CLIENT_SECRET: ${BOSHI_SETUP_CLIENT_SECRET:?Set BOSHI_SETUP_CLIENT_SECRET in deploy/.env}
+
+      # Key that signs links to uploaded files. Without it Medplum makes a temporary key at
+      # every start, and file links stop working after a restart. Made by generate-env.sh.
+      MEDPLUM_SIGNING_KEY_ID: boshi-storage-key
+      MEDPLUM_SIGNING_KEY: ${BOSHI_SIGNING_KEY:-}
+      MEDPLUM_SIGNING_KEY_PASSPHRASE: ${BOSHI_SIGNING_KEY_PASSPHRASE:-}
+
+      MEDPLUM_REGISTER_ENABLED: 'false'
+      MEDPLUM_SUPPORT_EMAIL: ${BOSHI_SUPPORT_EMAIL:-"Boshi Health" <noreply@localhost>}
+      MEDPLUM_BINARY_STORAGE: 'file:./binary/'
+      MEDPLUM_MAX_JSON_SIZE: 1mb
+      MEDPLUM_MAX_BATCH_SIZE: 50mb
+
+      # Bots run inside the server (no AWS Lambda). Only our own reviewed bots run here.
+      MEDPLUM_VM_CONTEXT_BOTS_ENABLED: 'true'
+      MEDPLUM_DEFAULT_BOT_RUNTIME_VERSION: vmcontext
+
+      MEDPLUM_SHUTDOWN_TIMEOUT_MILLISECONDS: 30000
+    volumes:
+      # Uploaded documents and photos. The server's working directory is /usr/src/medplum.
+      - binary-data:/usr/src/medplum/binary
+    healthcheck:
+      # The image has no curl or wget, so use Node's fetch (as Medplum's reference file does).
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://localhost:8103/healthcheck").then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))',
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # Medplum's admin app: off by default. Start it with `docker compose --profile admin up -d`.
+  # Parents never need it; Boshi's own family app (not built yet) will cover setup and settings.
+  medplum-app:
+    image: medplum/medplum-app:5.3.1
+    profiles: ['admin']
+    restart: unless-stopped
+    depends_on:
+      medplum-server:
+        condition: service_healthy
+    ports:
+      - '${BOSHI_BIND_ADDRESS:-127.0.0.1}:${BOSHI_APP_PORT:-3000}:3000'
+    environment:
+      MEDPLUM_BASE_URL: ${BOSHI_SERVER_ORIGIN:-http://localhost:8103}/
+      MEDPLUM_REGISTER_ENABLED: 'false'
+      MEDPLUM_AWS_TEXTRACT_ENABLED: 'false'
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:3000']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Coming next (not built yet):
+  #   web        - Boshi family web app, incl. first-run setup (apps/web)
+  #   connector  - connector service running the connector plugins (services/connector)
+
+volumes:
+  postgres-data:
+  binary-data:
