@@ -10,6 +10,14 @@ updates:
     groups:
       medplum:
         patterns: ['medplum/*']
+    ignore:
+      # Major Postgres versions change the on-disk data format: an existing database will not
+      # start without a migration. Stay on the major version Medplum documents (16).
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
+      # Stay on the Valkey major version Medplum ships with (8.x) until Medplum moves.
+      - dependency-name: valkey/valkey
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: npm
     directory: /
@@ -18,6 +26,13 @@ updates:
     groups:
       dev-tooling:
         dependency-type: development
+    ignore:
+      # TypeScript 7 is not yet supported by typescript-eslint (see ADR-014).
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # @types/node must match the Node major version in .nvmrc (26).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
