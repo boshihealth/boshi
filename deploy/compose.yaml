@@ -48,7 +48,7 @@ services:
 
   valkey:
     # Open-source, Redis-compatible cache and job queue (what Medplum ships with).
-    image: valkey/valkey:8.1.13
+    image: valkey/valkey:9.2.1
     restart: unless-stopped
     environment:
       VALKEY_PASSWORD: ${BOSHI_CACHE_PASSWORD:?Set BOSHI_CACHE_PASSWORD in deploy/.env}
