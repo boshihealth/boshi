@@ -1,0 +1,38 @@
+# Secrets and local config: only *.example files are committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Real health data must never be committed
+/data/
+*.ndjson
+fhir-export*/
+
+# Claude Code: machine-specific notes
+AGENTS.local.md
+.claude/settings.local.json
+
+# Node / JS tooling
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Expo / React Native
+.expo/
+ios/Pods/
+android/.gradle/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
