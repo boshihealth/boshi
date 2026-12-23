@@ -29,6 +29,12 @@ export type FormCode = (typeof FormCodes)[number];
 /** The tag put on a record that failed its US Core check (saved anyway, shown as "needs review"). */
 export const NEEDS_REVIEW_TAG = { system: CodeSystems.review, code: 'needs-review' } as const;
 
+/** Extension marking a Medplum Project as a Boshi household (one Project per household). */
+export const HOUSEHOLD_EXTENSION = {
+  url: `${BOSHI_FHIR_BASE}/StructureDefinition/household`,
+  valueBoolean: true,
+} as const;
+
 /** Boshi-defined metric codes, for measures LOINC has no code for. */
 export const MetricCodes = {
   hrvRmssd: {
