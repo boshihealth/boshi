@@ -1,0 +1,25 @@
+# Opens pull requests when dependencies have new versions; CI then tests them.
+# Medplum images in deploy/compose.yaml are the important ones: each new Medplum
+# minor version should become a Boshi release (see the PRD, "One-step updates").
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    groups:
+      medplum:
+        patterns: ['medplum/*']
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      dev-tooling:
+        dependency-type: development
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

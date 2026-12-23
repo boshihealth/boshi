@@ -22,6 +22,17 @@ deploy/         docker compose for self-hosters
 
 Medplum itself is not in this repository: Boshi Health runs on Medplum's published Docker images and npm packages at a pinned version.
 
+## Development
+
+Needs Node 26 (see `.nvmrc`); the npm that comes with it is all you need.
+
+```sh
+npm ci            # install dependencies
+npm run check     # format check, lint, typecheck and tests (what CI runs)
+```
+
+The monorepo uses npm workspaces and Turborepo. To run Boshi itself, see [deploy/README.md](deploy/README.md).
+
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
