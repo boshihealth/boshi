@@ -19,6 +19,7 @@ import { useEffect, useState } from 'react';
 import { parseCda, type CdaDocument } from '../../member/ccda.ts';
 import { canChangeDocument, fileKind, type FileKind } from '../../member/documents.ts';
 import { documentItem, formatRecordDate } from '../../member/records.ts';
+import { base64ToBlob, isOwnFile } from '../../transfer/files.ts';
 import { CcdView } from './CcdView.tsx';
 import { PdfPages } from './PdfPages.tsx';
 
@@ -61,10 +62,24 @@ export function DocumentViewer({
         ? await medplum.readResource('DocumentReference', doc.id, { cache: 'no-cache' })
         : doc;
       const attachment = fresh.content[0]?.attachment;
-      if (!attachment?.url) {
+      let blob: Blob;
+      if (attachment?.data) {
+        // A short text kept inside the record, e.g. in an imported file.
+        blob = base64ToBlob(attachment.data, attachment.contentType ?? 'text/plain');
+      } else if (!attachment?.url) {
         throw new Error('no file');
+      } else if (!isOwnFile(medplum, attachment.url)) {
+        // Fetching sends the login along, so never fetch a link to someone else's server.
+        if (!run.cancelled) {
+          setState({
+            status: 'error',
+            message: "This file is kept on another website and wasn't part of the import.",
+          });
+        }
+        return;
+      } else {
+        blob = await medplum.download(attachment.url);
       }
-      const blob = await medplum.download(attachment.url);
       // A web page instead of the file means the link went somewhere other than Medplum's
       // file storage (for example a wrong server address); never show that page as the file.
       if (blob.type.startsWith('text/html')) {

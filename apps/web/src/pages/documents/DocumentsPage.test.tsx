@@ -185,6 +185,22 @@ describe('DocumentsPage', () => {
     expect(dialog.querySelector('script')).toBeNull();
   }, 20_000);
 
+  it('never fetches a file from another website, which would send it the login', async () => {
+    const { medplum, user } = await setup(async (m, hana) => {
+      await m.createResource(
+        doc(hana, 'Elsewhere', '11506-3', {
+          content: [
+            { attachment: { url: 'https://other.test/storage/x', contentType: 'application/pdf' } },
+          ],
+        }),
+      );
+    });
+    const download = vi.spyOn(medplum, 'download');
+    await user.click(await screen.findByRole('button', { name: 'Open Elsewhere' }));
+    expect(await screen.findByText(/kept on another website/)).toBeDefined();
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it('shows a PDF inside the viewer, not in a new tab', async () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(doc(hana, 'Scan', '11506-3'));

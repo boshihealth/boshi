@@ -97,6 +97,34 @@ export function sourceIdSystem(plugin: string, originHash: string, resourceType:
   return `${BOSHI_FHIR_BASE}/id/${plugin}/${originHash}/${resourceType}`;
 }
 
+/**
+ * The `originHash` for {@link sourceIdSystem}: 16 hex digits of FNV-1a (64-bit) over the origin's
+ * UTF-8 bytes. Never change it: saved identifiers depend on it staying the same. Not a secure
+ * hash (it only keeps origins apart); plain JavaScript, because browsers offer `crypto.subtle`
+ * only on HTTPS, and a home server may be plain HTTP.
+ */
+export function originHash(origin: string): string {
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(origin)) {
+    hash = ((hash ^ BigInt(byte)) * prime) & mask;
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
+/** True if this identifier system is one of Boshi's source-ID systems (see {@link sourceIdSystem}). */
+export function isSourceIdSystem(system: string | undefined): boolean {
+  return system?.startsWith(`${BOSHI_FHIR_BASE}/id/`) === true;
+}
+
+/**
+ * Extension on a record's source-ID identifier: when its source last changed it, as of the last
+ * import. A later import only changes the record here if its source changed it after that, so
+ * edits made in Boshi since are kept.
+ */
+export const SOURCE_UPDATED_EXTENSION_URL = `${BOSHI_FHIR_BASE}/StructureDefinition/source-last-updated`;
+
 export type PluginAction = 'create' | 'read';
 
 export interface PluginScope {

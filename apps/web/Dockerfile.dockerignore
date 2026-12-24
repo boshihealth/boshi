@@ -10,6 +10,8 @@
 !packages/fhir-model/src
 !packages/forms/package.json
 !packages/forms/src
+!packages/phr/package.json
+!packages/phr/src
 !services/accounts/package.json
 apps/web/node_modules
 apps/web/dist

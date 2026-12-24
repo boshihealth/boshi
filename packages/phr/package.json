@@ -1,0 +1,19 @@
+{
+  "name": "@boshi/phr",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Export and import of a member's records as FHIR files in the HL7 Personal Health Record format: pure functions, no I/O.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@boshi/fhir-model": "*",
+    "@medplum/fhirtypes": "5.3.1"
+  }
+}

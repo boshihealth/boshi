@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test-utils.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 
-// People is built and tested separately.
+// People, and export and import, are built and tested separately.
 vi.mock('./PeopleSettings.tsx', () => ({ PeopleSettings: () => <h3>People</h3> }));
+vi.mock('./ExportImport.tsx', () => ({ ExportImport: () => <h3>Export and import</h3> }));
 // MockClient has no capability statement to read the server version from.
 vi.mock('../../settings/serverInfo.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../settings/serverInfo.ts')>()),

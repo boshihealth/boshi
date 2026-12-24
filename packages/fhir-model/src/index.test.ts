@@ -7,6 +7,8 @@ import {
   parsePluginScope,
   parseSourceUri,
   questionnaireUrl,
+  isSourceIdSystem,
+  originHash,
   sourceIdSystem,
   sourceUri,
   visitKindOf,
@@ -38,6 +40,24 @@ describe('sourceIdSystem', () => {
 
   it('rejects something that is not a resource type', () => {
     expect(() => sourceIdSystem('epic', 'a1b2c3', 'observation')).toThrow();
+  });
+});
+
+describe('originHash', () => {
+  it('is 64-bit FNV-1a, so saved identifiers never change', () => {
+    // Published FNV-1a test vectors.
+    expect(originHash('')).toBe('cbf29ce484222325');
+    expect(originHash('a')).toBe('af63dc4c8601ec8c');
+    expect(originHash('foobar')).toBe('85944171f73967e8');
+    // Works on UTF-8 bytes and always gives a valid identifier part.
+    expect(originHash('ñandú')).toMatch(/^[0-9a-f]{16}$/);
+    expect(() => sourceIdSystem('file-import', originHash('x'), 'Observation')).not.toThrow();
+  });
+
+  it('recognises source-ID systems', () => {
+    expect(isSourceIdSystem(sourceIdSystem('epic', 'abc', 'Condition'))).toBe(true);
+    expect(isSourceIdSystem('http://hospital.example/mrn')).toBe(false);
+    expect(isSourceIdSystem(undefined)).toBe(false);
   });
 });
 

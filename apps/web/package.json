@@ -15,6 +15,7 @@
   "dependencies": {
     "@boshi/fhir-model": "*",
     "@boshi/forms": "*",
+    "@boshi/phr": "*",
     "@fontsource/commissioner": "5.3.1",
     "@fontsource/crimson-pro": "5.3.1",
     "@fontsource/source-code-pro": "5.3.2",
