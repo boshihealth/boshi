@@ -1,4 +1,12 @@
-import { allergyEndDate, hasEnded, isHidden, localDate } from '@boshi/forms';
+import {
+  allergyEndDate,
+  hasEnded,
+  isHidden,
+  localDate,
+  noteText,
+  visitKind,
+  type SavedVisit,
+} from '@boshi/forms';
 import {
   BLOOD_TYPE_CODE,
   BloodTypes,
@@ -7,12 +15,14 @@ import {
   NEEDS_REVIEW_TAG,
   parseSourceUri,
   SNOMED_SYSTEM,
+  VisitTypes,
 } from '@boshi/fhir-model';
 import type {
   AllergyIntolerance,
   CodeableConcept,
   Condition,
   DocumentReference,
+  Encounter,
   Immunization,
   MedicationRequest,
   MedicationStatement,
@@ -553,4 +563,68 @@ export function documentItem(doc: DocumentReference): RecordItem {
     .filter(Boolean)
     .join(' · ');
   return withOptional(base(doc, title), documentDate(doc), detail);
+}
+
+// --- Visits ---
+
+const refTo = (resource: Resource) => `${resource.resourceType}/${resource.id ?? ''}`;
+
+/**
+ * The family's logged visits, each with the procedures done at it and its notes. Records marked
+ * entered in error are left out; only Encounters with a Boshi visit type count as visits.
+ */
+export function visitsFrom(
+  encounters: Encounter[],
+  procedures: Procedure[],
+  documents: DocumentReference[],
+): SavedVisit[] {
+  return encounters
+    .filter((e) => e.id && !isMistake(e) && visitKind(e))
+    .map((encounter) => {
+      const ref = refTo(encounter);
+      const note = documents.find(
+        (d) => !isMistake(d) && d.context?.encounter?.some((r) => r.reference === ref),
+      );
+      return {
+        encounter,
+        procedures: procedures.filter((p) => !isMistake(p) && p.encounter?.reference === ref),
+        ...(note ? { note } : {}),
+      };
+    });
+}
+
+/** Whether a procedure was logged as part of one of these visits (so it is listed with it). */
+export function isVisitProcedure(procedure: Procedure, visits: SavedVisit[]): boolean {
+  const ref = procedure.encounter?.reference;
+  return !!ref && visits.some((v) => refTo(v.encounter) === ref);
+}
+
+/**
+ * A visit in plain words. The row shows when, with whom and (dental) what was done; notes, which
+ * can be private (therapy), only ever show in the details.
+ */
+export function visitItem(visit: SavedVisit): RecordItem {
+  const { encounter } = visit;
+  const kind = visitKind(encounter);
+  const title = kind ? VisitTypes[kind].display : (conceptName(encounter.type?.[0]) ?? 'Visit');
+  const date = encounter.period?.start;
+  const provider = encounter.participant?.find((p) => p.individual?.display)?.individual?.display;
+  const done = visit.procedures
+    .map((p) => conceptName(p.code))
+    .filter(Boolean)
+    .join(', ');
+  return summaryItem(
+    encounter,
+    withOptional(base(encounter, title), date, line(formatRecordDate(date), provider, done)),
+    {
+      inactive: encounter.status === 'cancelled',
+      facts: facts(
+        ['Visit', title],
+        ['Date', formatRecordDate(date)],
+        [kind === 'dental' ? 'Dentist or clinic' : 'Seen by', provider],
+        ['What was done', done],
+        ['Notes', noteText(visit.note)],
+      ),
+    },
+  );
 }

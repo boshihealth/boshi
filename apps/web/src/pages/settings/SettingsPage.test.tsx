@@ -28,6 +28,9 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('heading', { name: 'Usage data' })).toBeDefined();
     expect(await screen.findByText('Health information of any kind')).toBeDefined();
     expect(await screen.findByText('5.3.1')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Open-source licences' }).getAttribute('href')).toBe(
+      '/licenses.txt',
+    );
   });
 
   it('lets an admin rename the household', async () => {

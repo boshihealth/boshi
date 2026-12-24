@@ -80,9 +80,9 @@ export interface RecordFormProps {
 }
 
 /** A form that adds a new record, or edits `editing` (opened prefilled from it). */
-type EditableFormProps<T> = RecordFormProps & { editing?: T | undefined };
+export type EditableFormProps<T> = RecordFormProps & { editing?: T | undefined };
 
-interface FormShellProps {
+export interface FormShellProps {
   title: string;
   intro?: string | undefined;
   busy: boolean;
@@ -93,7 +93,15 @@ interface FormShellProps {
 }
 
 /** A form in a dialog: full screen on phones, with Cancel and Save at the bottom. */
-function FormShell({ title, intro, busy, saveError, onSave, onClose, children }: FormShellProps) {
+export function FormShell({
+  title,
+  intro,
+  busy,
+  saveError,
+  onSave,
+  onClose,
+  children,
+}: FormShellProps) {
   const phone = useMediaQuery('(max-width: 36em)');
   return (
     <Modal opened onClose={onClose} title={title} fullScreen={phone}>
@@ -130,7 +138,7 @@ interface DateFieldProps {
 }
 
 /** A date typed or picked, US style; never in the future unless allowed. */
-function DateField({
+export function DateField({
   label,
   value,
   required,
@@ -195,17 +203,17 @@ function DateRange({ start, end, errors, endHint, futureEnd, onChange }: DateRan
 }
 
 /** The member a form's records are about. */
-const subjectOf = (patient: Patient) => createReference(patient);
+export const subjectOf = (patient: Patient) => createReference(patient);
 
 /** The conversion's options: when, who, and (when editing) the records to update in place. */
-const convertOptions = (
+export const convertOptions = (
   now: string,
   author: Author | undefined,
   existing: ExistingRecords | undefined,
 ): ConvertOptions => ({ now, ...(author ? { author } : {}), ...(existing ? { existing } : {}) });
 
 /** "Add medication" or "Edit medication". */
-const titleFor = (what: string, editing: unknown) => `${editing ? 'Edit' : 'Add'} ${what}`;
+export const titleFor = (what: string, editing: unknown) => `${editing ? 'Edit' : 'Add'} ${what}`;
 
 export function MedicationForm({
   patient,

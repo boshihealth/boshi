@@ -10,9 +10,14 @@ interface FormSaveOptions<E extends object> {
   errors: E;
   /**
    * Builds the transaction (response, records, Provenance) to save. When editing, `existing` holds
-   * the records as saved now, for the conversion to update in place.
+   * the records as saved now, for the conversion to update in place. It may first save something
+   * the records point to (e.g. a provider added to the care team), so it can be async.
    */
-  build: (now: string, author: Author | undefined, existing: ExistingRecords | undefined) => Bundle;
+  build: (
+    now: string,
+    author: Author | undefined,
+    existing: ExistingRecords | undefined,
+  ) => Bundle | Promise<Bundle>;
   /** The record being edited, if this is an edit rather than a new entry. */
   editing?: Resource | undefined;
   /** Shown once saved, e.g. "Saved Jane's medication." */
@@ -50,7 +55,9 @@ export function useFormSave<E extends object>({
     setSaveError(undefined);
     try {
       const existing = editing ? await loadExisting(medplum, editing) : undefined;
-      await medplum.executeBatch(build(new Date().toISOString(), currentAuthor(medplum), existing));
+      await medplum.executeBatch(
+        await build(new Date().toISOString(), currentAuthor(medplum), existing),
+      );
       notifications.show({ message: savedMessage });
       onSaved();
     } catch {

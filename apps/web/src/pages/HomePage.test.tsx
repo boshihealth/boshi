@@ -3,7 +3,7 @@ import { indexSearchParameterBundle } from '@medplum/core';
 import { readJson, SEARCH_PARAMETER_BUNDLE_FILES } from '@medplum/definitions';
 import type { Appointment, Bundle, Patient, SearchParameter, Task } from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildAppointment } from '../home/appointments.ts';
@@ -102,6 +102,27 @@ describe('HomePage', () => {
       expect(added?.participant[0]?.actor?.reference).toBe(`Patient/${jane.id}`);
     });
     expect(await screen.findByText('Dentist cleaning')).toBeDefined();
+  });
+
+  it('logs a dental visit from a shortcut, asking who it was for', async () => {
+    const { medplum, jane, user } = await setup();
+    await user.click(screen.getByRole('button', { name: /Log dental visit/ }));
+    expect(await screen.findByText('Who was the visit for?')).toBeDefined();
+    await user.click(await screen.findByRole('radio', { name: 'Jane Doe' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Log dental visit' });
+    await user.type(within(dialog).getByLabelText(/Date of the visit/), '11/03/2026{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const [visit] = await medplum.searchResources(
+        'Encounter',
+        { patient: `Patient/${jane.id}` },
+        { cache: 'no-cache' },
+      );
+      expect(visit?.type?.[0]?.text).toBe('Dental visit');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('asks why before removing an appointment, and keeps it', async () => {

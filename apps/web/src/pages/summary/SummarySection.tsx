@@ -27,12 +27,20 @@ export const BADGE_COLORS: Record<BadgeTone, string> = {
   neutral: 'gray',
 };
 
+/** A button in a section's header, e.g. "Log dental visit". */
+export interface SectionAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface SummarySectionProps {
   title: string;
   icon: Icon;
   /** The add button's words, e.g. "Add medication". */
-  addLabel: string;
-  onAdd: () => void;
+  addLabel?: string;
+  onAdd?: () => void;
+  /** Several add buttons instead of one (e.g. a dental and a therapy visit). */
+  actions?: SectionAction[];
   items: RecordItem[];
   /** Shown when there is nothing yet. */
   empty: string;
@@ -49,6 +57,7 @@ export function SummarySection({
   icon: SectionIcon,
   addLabel,
   onAdd,
+  actions,
   items,
   empty,
   error,
@@ -60,24 +69,31 @@ export function SummarySection({
   const current = items.filter((i) => !isFolded(i));
   const folded = items.filter(isFolded);
   const visible = showAll ? current : current.slice(0, FIRST_FEW);
+  const buttons = actions ?? (addLabel && onAdd ? [{ label: addLabel, onClick: onAdd }] : []);
   return (
     <Card component="section" aria-label={title}>
-      <Group justify="space-between" wrap="nowrap" mb="sm" gap="xs">
+      {/* With several buttons they wrap under the title on a phone. */}
+      <Group justify="space-between" wrap={buttons.length > 1 ? 'wrap' : 'nowrap'} mb="sm" gap="xs">
         <Group gap="sm" wrap="nowrap">
           <SectionIcon size={22} stroke={1.75} color="var(--mantine-color-plum-7)" aria-hidden />
           <Title order={2} fz="h3">
             {title}
           </Title>
         </Group>
-        <Button
-          variant="light"
-          size="compact-sm"
-          radius="xl"
-          leftSection={<IconPlus size={14} aria-hidden />}
-          onClick={onAdd}
-        >
-          {addLabel}
-        </Button>
+        <Group gap="xs">
+          {buttons.map((b) => (
+            <Button
+              key={b.label}
+              variant="light"
+              size="compact-sm"
+              radius="xl"
+              leftSection={<IconPlus size={14} aria-hidden />}
+              onClick={b.onClick}
+            >
+              {b.label}
+            </Button>
+          ))}
+        </Group>
       </Group>
       {error ? (
         <Alert color="red">{error}</Alert>

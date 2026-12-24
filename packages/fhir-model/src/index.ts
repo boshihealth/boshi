@@ -12,6 +12,7 @@ export const CodeSystems = {
   source: `${BOSHI_FHIR_BASE}/CodeSystem/source`,
   pluginScope: `${BOSHI_FHIR_BASE}/CodeSystem/plugin-scope`,
   review: `${BOSHI_FHIR_BASE}/CodeSystem/review`,
+  visitType: `${BOSHI_FHIR_BASE}/CodeSystem/visit-type`,
   loinc: 'http://loinc.org',
 } as const;
 
@@ -489,4 +490,51 @@ export function withPersonId<T extends { system?: string; value?: string }>(
     ...(identifiers ?? []).filter((i) => i.system !== PERSON_ID_SYSTEM),
     { system: PERSON_ID_SYSTEM, value: personId },
   ];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Visits (dental and therapy visit forms)
+
+export interface VisitType {
+  /** Code in the Boshi visit-type code system (`Encounter.type`). */
+  readonly code: string;
+  /** Plain name shown to parents, also the code's display. */
+  readonly display: string;
+  /** LOINC document type of the visit's notes (`DocumentReference.type`). */
+  readonly note: { readonly code: string; readonly display: string };
+}
+
+/**
+ * The kinds of visit the family logs by hand. Each is an `Encounter.type` coding in Boshi's
+ * visit-type code system (no standard code system names these visit kinds plainly), and each
+ * names the LOINC note type its notes are filed under (PRD, "Resources per v1 feature"; LOINC
+ * names checked against the NLM LOINC table, 2026-12-23, as in DocumentTypes).
+ */
+export const VisitTypes = {
+  dental: {
+    code: 'dental-visit',
+    display: 'Dental visit',
+    note: { code: '28618-7', display: 'Dentistry Note' },
+  },
+  therapy: {
+    code: 'therapy-visit',
+    display: 'Therapy visit',
+    note: { code: '34792-2', display: 'Psychology Note' },
+  },
+  psychiatry: {
+    code: 'psychiatry-visit',
+    display: 'Psychiatry visit',
+    note: { code: '28628-6', display: 'Psychiatry Note' },
+  },
+} as const satisfies Record<string, VisitType>;
+export type VisitKind = keyof typeof VisitTypes;
+
+/** The visit kind an `Encounter.type` coding names, if it is one of Boshi's visit types. */
+export function visitKindOf(
+  coding: { system?: string | undefined; code?: string | undefined } | undefined,
+): VisitKind | undefined {
+  if (coding?.system !== CodeSystems.visitType) {
+    return undefined;
+  }
+  return (Object.keys(VisitTypes) as VisitKind[]).find((k) => VisitTypes[k].code === coding.code);
 }

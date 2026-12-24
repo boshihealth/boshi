@@ -19,6 +19,7 @@ import { Link } from 'react-router';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { AppointmentList } from '../home/AppointmentList.tsx';
 import { AppointmentModal } from '../home/AppointmentModal.tsx';
+import { LogVisitModal, type VisitFormKind } from '../home/LogVisitModal.tsx';
 import { MemberAvatar } from '../home/MemberAvatar.tsx';
 import { QuickLog } from '../home/QuickLog.tsx';
 import { ReminderList } from '../home/ReminderList.tsx';
@@ -44,6 +45,7 @@ type Editing =
   | { kind: 'appointment'; appointment?: Appointment }
   | { kind: 'reminder'; reminder?: Task }
   | { kind: 'measurement'; type: MeasurementType }
+  | { kind: 'visit'; form: VisitFormKind }
   | { kind: 'member' };
 
 /**
@@ -83,6 +85,9 @@ export function HomePage() {
         }}
         onAddReminder={() => {
           setEditing({ kind: 'reminder' });
+        }}
+        onLogVisit={(form) => {
+          setEditing({ kind: 'visit', form });
         }}
       />
 
@@ -186,6 +191,9 @@ export function HomePage() {
           defaultPatientId={onlyMemberId}
           onClose={close}
         />
+      )}
+      {editing?.kind === 'visit' && (
+        <LogVisitModal form={editing.form} defaultPatientId={onlyMemberId} onClose={close} />
       )}
       <AddMemberModal
         opened={editing?.kind === 'member'}

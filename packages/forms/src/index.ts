@@ -7,4 +7,5 @@ export * from './condition.ts';
 export * from './procedure.ts';
 export * from './blood-type.ts';
 export * from './remove.ts';
+export * from './visits.ts';
 export { newUuid } from './uuid.ts';

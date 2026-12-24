@@ -18,6 +18,7 @@ const STATUS_TYPES = [
   'Observation',
   'VisionPrescription',
   'Encounter',
+  'DocumentReference',
   'QuestionnaireResponse',
 ] as const;
 

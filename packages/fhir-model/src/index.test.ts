@@ -9,6 +9,8 @@ import {
   questionnaireUrl,
   sourceIdSystem,
   sourceUri,
+  visitKindOf,
+  VisitTypes,
 } from './index.ts';
 
 describe('sourceUri', () => {
@@ -96,5 +98,22 @@ describe('person IDs', () => {
     expect(identifiers).toEqual([mrn, { system: PERSON_ID_SYSTEM, value: 'new' }]);
     expect(personIdOf({ identifier: identifiers })).toBe('new');
     expect(withPersonId(undefined, 'a')).toEqual([{ system: PERSON_ID_SYSTEM, value: 'a' }]);
+  });
+});
+
+describe('visit types', () => {
+  it('file each visit kind under a Boshi code and its LOINC note type', () => {
+    const system = 'https://boshihealth.com/fhir/CodeSystem/visit-type';
+    expect(visitKindOf({ system, code: 'dental-visit' })).toBe('dental');
+    expect(visitKindOf({ system, code: 'psychiatry-visit' })).toBe('psychiatry');
+    expect(visitKindOf({ system, code: 'eye-exam' })).toBeUndefined();
+    expect(visitKindOf({ system: 'http://snomed.info/sct', code: 'dental-visit' })).toBeUndefined();
+    expect(visitKindOf(undefined)).toBeUndefined();
+    // Every note type is one of the document types offered on upload, so both read the same.
+    for (const type of Object.values(VisitTypes)) {
+      expect(DocumentTypes.find((d) => d.code === type.note.code)?.loincName).toBe(
+        type.note.display,
+      );
+    }
   });
 });

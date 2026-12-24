@@ -15,7 +15,8 @@
 #   - public sign-up is off (a family server is invite-only)
 #   - uploaded files are stored in a volume (made writable for Medplum), so they survive updates
 #   - a fixed signing key for file links, so they keep working after a restart
-#   - Medplum's admin app only runs with `--profile admin` (troubleshooting, and until our family app exists)
+#   - Medplum's admin app only runs with `--profile admin` (troubleshooting only)
+#   - Medplum's links (password resets, invites) point at Boshi's web app, not Medplum's admin app
 
 name: boshi
 
@@ -84,12 +85,18 @@ services:
     command: ['env']
     environment:
       MEDPLUM_PORT: 8103
-      MEDPLUM_BASE_URL: ${BOSHI_SERVER_ORIGIN:-http://localhost:8103}/
-      MEDPLUM_APP_BASE_URL: ${BOSHI_APP_ORIGIN:-http://localhost:3000}/
-      MEDPLUM_STORAGE_BASE_URL: ${BOSHI_SERVER_ORIGIN:-http://localhost:8103}/storage/
-      # Browser origins allowed to call the API: the app, plus the web app's development server
-      # (npm run dev in apps/web). Set BOSHI_DEV_ORIGIN to an empty value to turn the latter off.
-      MEDPLUM_ALLOWED_ORIGINS: ${BOSHI_APP_ORIGIN:-http://localhost:3000},${BOSHI_DEV_ORIGIN-http://localhost:5173}
+      # Medplum's public address is Boshi's web app, which forwards Medplum's API paths to it: one
+      # address (and one tunnel) for browsers, and the links Medplum makes (signed file links,
+      # sign-in) come back through it. Boshi's services inside Compose still use port 8103.
+      MEDPLUM_BASE_URL: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}/
+      # Medplum's own links (password resets, "sign in here" in invite emails) open Boshi's web
+      # app, which has the same /setpassword and /signin pages. Medplum also accepts calls from it.
+      MEDPLUM_APP_BASE_URL: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}/
+      MEDPLUM_STORAGE_BASE_URL: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}/storage/
+      # Browser origins allowed to call the API: Boshi's web app, Medplum's admin app, and the web
+      # app's development server (npm run dev in apps/web). Set BOSHI_DEV_ORIGIN to an empty value
+      # to turn the latter off.
+      MEDPLUM_ALLOWED_ORIGINS: ${BOSHI_WEB_ORIGIN:-http://localhost:8105},${BOSHI_APP_ORIGIN:-http://localhost:3000},${BOSHI_DEV_ORIGIN-http://localhost:5173}
 
       MEDPLUM_DATABASE_HOST: postgres
       MEDPLUM_DATABASE_PORT: 5432
@@ -144,7 +151,7 @@ services:
       start_period: 60s
 
   # Medplum's admin app: off by default. Start it with `docker compose --profile admin up -d`.
-  # Parents never need it; Boshi's own family app (not built yet) will cover setup and settings.
+  # Parents never need it: Boshi's web app (the `web` service) covers setup and settings.
   medplum-app:
     image: medplum/medplum-app:5.3.1
     profiles: ['admin']
@@ -155,6 +162,7 @@ services:
     ports:
       - '${BOSHI_BIND_ADDRESS:-127.0.0.1}:${BOSHI_APP_PORT:-3000}:3000'
     environment:
+      # Troubleshooting from this computer: the admin app talks to Medplum's own port directly.
       MEDPLUM_BASE_URL: ${BOSHI_SERVER_ORIGIN:-http://localhost:8103}/
       MEDPLUM_REGISTER_ENABLED: 'false'
       MEDPLUM_AWS_TEXTRACT_ENABLED: 'false'
@@ -168,8 +176,8 @@ services:
   # household admins reset a member's password. It is the only Boshi service that uses the
   # super-admin client; browsers call it with their own sign-in, and it checks they are an admin
   # of that household (or, for linked profiles, that it is their own record). The web app reaches
-  # it at /api/accounts (Vite's proxy in development). Built from the repo root, as it uses the
-  # shared @boshi/fhir-model package.
+  # it at /api/accounts (through the `web` service, or Vite's proxy in development). Built from
+  # the repo root, as it uses the shared @boshi/fhir-model package.
   accounts:
     build:
       context: ..
@@ -188,7 +196,7 @@ services:
       BOSHI_ACCOUNTS_CLIENT_ID: ${BOSHI_SETUP_CLIENT_ID:?Set BOSHI_SETUP_CLIENT_ID in deploy/.env}
       BOSHI_ACCOUNTS_CLIENT_SECRET: ${BOSHI_SETUP_CLIENT_SECRET:?Set BOSHI_SETUP_CLIENT_SECRET in deploy/.env}
       # Where family members open Boshi: links in invites point here. Not taken from requests.
-      BOSHI_ACCOUNTS_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:5173}
+      BOSHI_ACCOUNTS_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -205,8 +213,36 @@ services:
       retries: 3
       start_period: 10s
 
+  # Boshi's family web app (apps/web), incl. first-run setup: nginx serves the built app and
+  # forwards /api/accounts/ to the accounts service and Medplum's API paths (/fhir/, /auth/, …)
+  # to the Medplum server. Browsers only ever need this one address (BOSHI_WEB_ORIGIN).
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    image: boshi/web:dev
+    restart: unless-stopped
+    depends_on:
+      medplum-server:
+        condition: service_healthy
+      accounts:
+        condition: service_healthy
+    ports:
+      - '${BOSHI_BIND_ADDRESS:-127.0.0.1}:${BOSHI_WEB_PORT:-8105}:8080'
+    read_only: true
+    tmpfs:
+      # nginx's pid file and temporary files (the image runs it as an unprivileged user).
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
   # Coming next (not built yet):
-  #   web        - Boshi family web app, incl. first-run setup (apps/web)
   #   connector  - connector service running the connector plugins (services/connector)
 
 volumes:

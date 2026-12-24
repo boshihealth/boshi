@@ -16,8 +16,9 @@ import { App } from './App.tsx';
 import { cssVariablesResolver, theme } from './theme.ts';
 
 const medplum = new MedplumClient({
-  // The Medplum API. With the default deploy settings this is the server on port 8103.
-  baseUrl: import.meta.env.VITE_MEDPLUM_BASE_URL ?? 'http://localhost:8103/',
+  // The Medplum API, reached through the app's own address: Compose's `web` service and the dev
+  // server both forward Medplum's paths to it. VITE_MEDPLUM_BASE_URL can point elsewhere.
+  baseUrl: import.meta.env.VITE_MEDPLUM_BASE_URL ?? `${window.location.origin}/`,
 });
 
 const root = document.getElementById('root');

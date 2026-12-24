@@ -1,9 +1,10 @@
-import { BLOOD_TYPE_CODE } from '@boshi/fhir-model';
+import { BLOOD_TYPE_CODE, CodeSystems, VisitTypes } from '@boshi/fhir-model';
 import type { MedplumClient } from '@medplum/core';
 import type {
   AllergyIntolerance,
   Condition,
   DocumentReference,
+  Encounter,
   Immunization,
   MedicationRequest,
   MedicationStatement,
@@ -29,6 +30,8 @@ export interface MemberRecord {
   procedures: Loaded<Procedure>;
   /** Blood type Observations (LOINC 882-1); the newest is the member's blood type. */
   bloodTypes: Loaded<Observation>;
+  /** Visits the family logged (dental, therapy): Encounters with a Boshi visit type. */
+  visits: Loaded<Encounter>;
 }
 
 const COUNT = '200';
@@ -56,6 +59,7 @@ export async function loadMemberRecord(medplum: MedplumClient, id: string): Prom
     vision,
     procedures,
     bloodTypes,
+    visits,
   ] = await Promise.all([
     medplum.readResource('Patient', id, opts),
     list('documents', () => medplum.searchResources('DocumentReference', byPatient, opts)),
@@ -70,6 +74,18 @@ export async function loadMemberRecord(medplum: MedplumClient, id: string): Prom
       medplum.searchResources(
         'Observation',
         { ...byPatient, code: `${BLOOD_TYPE_CODE.system}|${BLOOD_TYPE_CODE.code}` },
+        opts,
+      ),
+    ),
+    list('visits', () =>
+      medplum.searchResources(
+        'Encounter',
+        {
+          ...byPatient,
+          type: Object.values(VisitTypes)
+            .map((t) => `${CodeSystems.visitType}|${t.code}`)
+            .join(','),
+        },
         opts,
       ),
     ),
@@ -88,6 +104,7 @@ export async function loadMemberRecord(medplum: MedplumClient, id: string): Prom
     vision,
     procedures,
     bloodTypes,
+    visits,
   };
 }
 

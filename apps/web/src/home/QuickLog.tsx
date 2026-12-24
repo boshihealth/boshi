@@ -1,6 +1,14 @@
 import { Card, Flex, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core';
-import { IconBell, IconCalendarPlus, IconScale, type Icon } from '@tabler/icons-react';
+import {
+  IconBell,
+  IconCalendarPlus,
+  IconDental,
+  IconMessageCircleHeart,
+  IconScale,
+  type Icon,
+} from '@tabler/icons-react';
 import { MEASUREMENT_TYPES, type MeasurementType } from '../logs/measurements.ts';
+import type { VisitFormKind } from './LogVisitModal.tsx';
 import { SectionTitle } from './SectionTitle.tsx';
 import { cardButtonStyle } from './styles.ts';
 
@@ -19,10 +27,11 @@ interface QuickLogProps {
   onLog: (type: MeasurementType) => void;
   onAddAppointment: () => void;
   onAddReminder: () => void;
+  onLogVisit: (form: VisitFormKind) => void;
 }
 
 /** One-tap shortcuts for the things logged most often. */
-export function QuickLog({ onLog, onAddAppointment, onAddReminder }: QuickLogProps) {
+export function QuickLog({ onLog, onAddAppointment, onAddReminder, onLogVisit }: QuickLogProps) {
   const shortcuts: Shortcut[] = [
     ...MEASUREMENT_TYPES.map((t) => ({
       key: t.id,
@@ -49,6 +58,26 @@ export function QuickLog({ onLog, onAddAppointment, onAddReminder }: QuickLogPro
       icon: IconBell,
       color: 'shiso',
       onClick: onAddReminder,
+    },
+    {
+      key: 'dental-visit',
+      label: 'Log dental visit',
+      hint: 'Checkups, cleanings',
+      icon: IconDental,
+      color: 'shiso',
+      onClick: () => {
+        onLogVisit('dental');
+      },
+    },
+    {
+      key: 'therapy-visit',
+      label: 'Log therapy visit',
+      hint: 'Therapy, psychiatry',
+      icon: IconMessageCircleHeart,
+      color: 'plum',
+      onClick: () => {
+        onLogVisit('therapy');
+      },
     },
   ];
   return (

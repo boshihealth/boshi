@@ -1,4 +1,4 @@
-import { Code, Table, Text } from '@mantine/core';
+import { Anchor, Code, Table, Text } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { useEffect, useState } from 'react';
 import { BOSHI_WEB_VERSION, getMedplumVersion } from '../../settings/serverInfo.ts';
@@ -52,6 +52,12 @@ export function AboutServer() {
           <Code>deploy/README.md</Code>, and back up your data first.
         </Text>
       </div>
+      <Text size="sm">
+        Boshi is open-source software built on other open-source projects.{' '}
+        <Anchor href="/licenses.txt" target="_blank" rel="noopener">
+          Open-source licences
+        </Anchor>
+      </Text>
     </SettingsSection>
   );
 }

@@ -1,5 +1,6 @@
 import {
   hideTransaction,
+  visitKind,
   removalTransaction,
   unhideTransaction,
   type Author,
@@ -42,10 +43,20 @@ export async function findResponseId(
 
 /**
  * Everything one entry is made of, as saved now: the record, plus the eye exam (Encounter) a
- * vision prescription belongs to. Read fresh, so an edit starts from the current version.
+ * vision prescription belongs to, or the procedures and notes of a logged visit. Read fresh, so an
+ * edit starts from the current version.
  */
 export async function entryRecords(medplum: MedplumClient, record: Resource): Promise<Resource[]> {
   const fresh = await medplum.readResource(record.resourceType, record.id ?? '', NO_CACHE);
+  if (fresh.resourceType === 'Encounter' && visitKind(fresh)) {
+    const byVisit = { encounter: `Encounter/${fresh.id}`, _count: '100' };
+    const [procedures, notes] = await Promise.all([
+      medplum.searchResources('Procedure', byVisit, NO_CACHE),
+      medplum.searchResources('DocumentReference', byVisit, NO_CACHE),
+    ]);
+    const live = (r: { status?: string }) => r.status !== 'entered-in-error';
+    return [fresh, ...procedures.filter(live), ...notes.filter(live)];
+  }
   if (fresh.resourceType === 'VisionPrescription' && fresh.encounter?.reference) {
     const encounter = await medplum.readReference(fresh.encounter, NO_CACHE).catch(() => undefined);
     return encounter ? [encounter, fresh] : [fresh];

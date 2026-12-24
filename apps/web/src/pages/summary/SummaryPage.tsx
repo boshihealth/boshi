@@ -6,6 +6,7 @@ import {
   IconEye,
   IconHeartbeat,
   IconPill,
+  IconStethoscope,
   IconVaccine,
 } from '@tabler/icons-react';
 import type {
@@ -19,7 +20,7 @@ import type {
   VisionPrescription,
 } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
-import { isHidden } from '@boshi/forms';
+import { isHidden, visitKind, type SavedVisit } from '@boshi/forms';
 import { useState } from 'react';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { ageInYears, formatBirthDate, memberDisplayName } from '../../household.ts';
@@ -31,10 +32,13 @@ import {
   immunizationItem,
   isFamilyEntered,
   isMistake,
+  isVisitProcedure,
   medicationItem,
   procedureItem,
   sortForSummary,
   visionItem,
+  visitItem,
+  visitsFrom,
   type RecordItem,
 } from '../../member/records.ts';
 import { useCurrentMember } from '../../members/MemberRoute.tsx';
@@ -54,9 +58,18 @@ import {
   type RecordFormProps,
 } from './RecordForms.tsx';
 import { SummarySection } from './SummarySection.tsx';
+import { DentalVisitForm, TherapyVisitForm } from './VisitForms.tsx';
 
 type FormName =
-  'medication' | 'condition' | 'allergy' | 'procedure' | 'vaccine' | 'vision' | 'blood-type';
+  | 'medication'
+  | 'condition'
+  | 'allergy'
+  | 'procedure'
+  | 'vaccine'
+  | 'vision'
+  | 'blood-type'
+  | 'dental-visit'
+  | 'therapy-visit';
 
 /** The form open now: a new entry, or an edit of a saved record. */
 interface OpenForm {
@@ -75,6 +88,15 @@ const FORM_FOR: Partial<Record<Resource['resourceType'], FormName>> = {
   Observation: 'blood-type',
 };
 
+/** The form that edits a record: by its type, and for a visit (an Encounter) by its kind. */
+function formFor(resource: Resource): FormName | undefined {
+  if (resource.resourceType === 'Encounter') {
+    const kind = visitKind(resource);
+    return kind ? (kind === 'dental' ? 'dental-visit' : 'therapy-visit') : undefined;
+  }
+  return FORM_FOR[resource.resourceType];
+}
+
 /** The record being edited, if it is of the given type. */
 function editingAs<T extends Resource>(form: OpenForm, type: T['resourceType']): T | undefined {
   return form.editing?.resourceType === type ? (form.editing as T) : undefined;
@@ -84,11 +106,15 @@ function editingAs<T extends Resource>(form: OpenForm, type: T['resourceType']):
  * The items of a list that loaded, in summary order; mistakes (entered in error) left out and
  * hidden ones marked, so the section folds them away.
  */
-function itemsOf<T extends Resource>(loaded: Loaded<T>, toItem: (r: T) => RecordItem) {
+function itemsOf<T extends Resource>(
+  loaded: Loaded<T>,
+  toItem: (r: T) => RecordItem,
+  keep: (r: T) => boolean = () => true,
+) {
   return loaded.ok
     ? sortForSummary(
         loaded.items
-          .filter((r) => !isMistake(r))
+          .filter((r) => !isMistake(r) && keep(r))
           .map((r) => (isHidden(r) ? { ...toItem(r), hidden: true } : toItem(r))),
       )
     : [];
@@ -194,6 +220,17 @@ export function SummaryPage() {
     setForm({ name });
   };
 
+  // Visits, with what was done at each and their notes (both listed with the visit only).
+  const visits: SavedVisit[] = record.visits.ok
+    ? visitsFrom(
+        record.visits.items,
+        record.procedures.ok ? record.procedures.items : [],
+        record.documents.ok ? record.documents.items : [],
+      )
+    : [];
+  const visitOf = (form: OpenForm) =>
+    visits.find((v) => form.editing && v.encounter.id === form.editing.id);
+
   /** Edit and remove what the family entered; hide what a portal or a file sent. */
   const actionsFor = (item: RecordItem): RecordActions => {
     const resource = item.resource;
@@ -221,7 +258,7 @@ export function SummaryPage() {
         },
       };
     }
-    const name = FORM_FOR[resource.resourceType];
+    const name = formFor(resource);
     return {
       ...(name
         ? {
@@ -288,7 +325,7 @@ export function SummaryPage() {
           icon={IconFirstAidKit}
           addLabel="Add procedure"
           onAdd={open('procedure')}
-          items={itemsOf(record.procedures, procedureItem)}
+          items={itemsOf(record.procedures, procedureItem, (p) => !isVisitProcedure(p, visits))}
           error={errorOf(record.procedures)}
           empty="No surgeries or procedures recorded."
           onOpen={setDetails}
@@ -311,6 +348,22 @@ export function SummaryPage() {
           items={itemsOf(record.vision, visionItem)}
           error={errorOf(record.vision)}
           empty="No glasses or contact lens prescriptions yet."
+          onOpen={setDetails}
+        />
+        <SummarySection
+          title="Visits"
+          icon={IconStethoscope}
+          actions={[
+            { label: 'Log dental visit', onClick: open('dental-visit') },
+            { label: 'Log therapy visit', onClick: open('therapy-visit') },
+          ]}
+          items={sortForSummary(
+            visits.map((v) =>
+              isHidden(v.encounter) ? { ...visitItem(v), hidden: true } : visitItem(v),
+            ),
+          )}
+          error={errorOf(record.visits)}
+          empty={`No visits yet. Log ${firstName}'s dental checkups and therapy sessions.`}
           onOpen={setDetails}
         />
       </SimpleGrid>
@@ -354,6 +407,8 @@ export function SummaryPage() {
       {form?.name === 'blood-type' && (
         <BloodTypeForm {...formProps} editing={editingAs<Observation>(form, 'Observation')} />
       )}
+      {form?.name === 'dental-visit' && <DentalVisitForm {...formProps} visit={visitOf(form)} />}
+      {form?.name === 'therapy-visit' && <TherapyVisitForm {...formProps} visit={visitOf(form)} />}
       {form?.name === 'vision' && (
         <VisionPrescriptionModal
           patient={record.patient}

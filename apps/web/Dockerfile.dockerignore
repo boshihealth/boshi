@@ -1,0 +1,15 @@
+# Build context is the repo root: send only what the web image copies.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!LICENSE
+!NOTICE
+!apps/web
+!packages/fhir-model/package.json
+!packages/fhir-model/src
+!packages/forms/package.json
+!packages/forms/src
+!services/accounts/package.json
+apps/web/node_modules
+apps/web/dist

@@ -6,6 +6,7 @@ import {
   parseSourceUri,
   sourceUri,
 } from '@boshi/fhir-model';
+import { isVisitNote } from '@boshi/forms';
 import type { Attachment, DocumentReference, Patient, Reference } from '@medplum/fhirtypes';
 import type { CdaFormat } from './ccda.ts';
 import { documentItem, documentTypeLabel, type RecordItem } from './records.ts';
@@ -116,8 +117,12 @@ export function buildDocumentReference(input: DocumentInput): DocumentReference 
 /** Documents to show by default: not replaced by a newer one (ADR-017), not entered in error. */
 export const isCurrentDocument = (doc: DocumentReference) => doc.status === 'current';
 
-/** Documents a parent ever sees: everything except records entered in error. */
-export const isListedDocument = (doc: DocumentReference) => doc.status !== 'entered-in-error';
+/**
+ * Documents a parent ever sees: everything except records entered in error, and a visit's typed
+ * notes (shown, changed and removed with the visit on the Summary, as they may be private).
+ */
+export const isListedDocument = (doc: DocumentReference) =>
+  doc.status !== 'entered-in-error' && !isVisitNote(doc);
 
 /** Who a document is from: its authors, then the organisation that keeps it. */
 export function documentFrom(doc: DocumentReference): string[] {
