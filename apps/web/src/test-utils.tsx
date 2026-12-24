@@ -5,6 +5,9 @@ import { MedplumProvider } from '@medplum/react-hooks';
 import { render, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemberRoute } from './members/MemberRoute.tsx';
+import { MembersProvider } from './members/MembersContext.tsx';
+import { cssVariablesResolver, theme } from './theme.ts';
 
 interface RenderOptions {
   /** Defaults to a fresh MockClient, which has sample data (e.g. the patient Homer Simpson). */
@@ -21,12 +24,32 @@ export function renderWithProviders(ui: ReactElement, options: RenderOptions = {
   return render(
     <MemoryRouter initialEntries={[options.url ?? '/']}>
       <MedplumProvider medplum={medplum}>
-        <MantineProvider>
+        <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver}>
           <Routes>
             <Route path={options.path ?? '*'} element={ui} />
           </Routes>
         </MantineProvider>
       </MedplumProvider>
     </MemoryRouter>,
+  );
+}
+
+/**
+ * Renders a member tab (e.g. the Summary) the way the app does: inside the household's member
+ * list and the member route, at /members/<memberId>/page, so useCurrentMember() works.
+ */
+export function renderMemberPage(
+  ui: ReactElement,
+  options: { medplum?: MedplumClient; memberId: string },
+): RenderResult {
+  return renderWithProviders(
+    <MembersProvider>
+      <Routes>
+        <Route path="/members/:id" element={<MemberRoute />}>
+          <Route path="page" element={ui} />
+        </Route>
+      </Routes>
+    </MembersProvider>,
+    { medplum: options.medplum, url: `/members/${options.memberId}/page` },
   );
 }

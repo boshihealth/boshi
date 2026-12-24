@@ -59,6 +59,7 @@ export function HouseholdSettings({ canEdit }: { canEdit: boolean }) {
           <TextInput
             style={{ flex: 1 }}
             label="Household name"
+            withAsterisk
             value={name}
             error={showError ? error : undefined}
             onChange={(e) => {

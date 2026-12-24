@@ -1,7 +1,8 @@
+import type { LoginAuthenticationResponse } from '@medplum/core';
 import type { ProjectMembership } from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chooseMembership, signIn } from './auth.ts';
+import { finishSignIn, signIn, startSignIn } from './auth.ts';
 import { unwrapProject } from './setup.ts';
 
 const membership = (id: string, projectId: string, projectName: string): ProjectMembership => ({
@@ -9,26 +10,105 @@ const membership = (id: string, projectId: string, projectName: string): Project
   id,
   project: { reference: `Project/${projectId}`, display: projectName },
   user: { reference: 'User/u1' },
-  profile: { reference: 'Practitioner/p1' },
+  profile: { reference: `Patient/${id}` },
 });
 
 const superAdmin = membership('m-admin', 'p-admin', 'Super Admin');
-const household = membership('m-home', 'p-home', 'The Shen family');
-const otherHousehold = membership('m-other', 'p-other', 'Grandparents');
+const doe = membership('m-doe', 'p-doe', 'The Doe family');
+const lee = membership('m-lee', 'p-lee', 'The Lee family');
+const credentials = { email: 'jane@example.com', password: 'blue-kite-42' };
 
-describe('chooseMembership', () => {
-  it('prefers a household over the server admin project', () => {
-    expect(chooseMembership([superAdmin, household])).toBe(household);
+/** A MockClient whose password sign-in answers with these memberships. */
+function client(memberships: ProjectMembership[] | undefined, code?: string) {
+  const medplum = new MockClient();
+  const response = {
+    login: 'l1',
+    ...(code ? { code } : {}),
+    ...(memberships ? { memberships } : {}),
+  } as LoginAuthenticationResponse;
+  const startLogin = vi.spyOn(medplum, 'startLogin').mockResolvedValue(response);
+  const post = vi.spyOn(medplum, 'post').mockResolvedValue({ login: 'l1', code: 'c2' });
+  const processCode = vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
+  return { medplum, startLogin, post, processCode };
+}
+
+afterEach(() => {
+  localStorage.clear();
+});
+
+describe('startSignIn', () => {
+  it('needs only the email and password: logins belong to the server', async () => {
+    const { medplum, startLogin } = client(undefined, 'c1');
+    expect(await startSignIn(medplum, credentials)).toEqual({ kind: 'signed-in' });
+    expect(startLogin).toHaveBeenCalledWith(credentials);
   });
 
-  it('falls back to the admin project when there is no household (fresh server)', () => {
-    expect(chooseMembership([superAdmin])).toBe(superAdmin);
+  it('goes straight in when the person is in one household (besides the admin project)', async () => {
+    const { medplum, post } = client([superAdmin, doe]);
+    expect(await startSignIn(medplum, credentials)).toEqual({ kind: 'signed-in' });
+    expect(post).toHaveBeenCalledWith('auth/profile', { login: 'l1', profile: 'm-doe' });
   });
 
-  it('picks the requested project when given one', () => {
-    expect(chooseMembership([superAdmin, household, otherHousehold], 'p-other')).toBe(
-      otherHousehold,
-    );
+  it('asks which household when there are several, never offering the admin project', async () => {
+    const { medplum, post, processCode } = client([superAdmin, doe, lee]);
+    const result = await startSignIn(medplum, credentials);
+    expect(result.kind).toBe('choose');
+    expect(result.kind === 'choose' && result.households.map((h) => h.name)).toEqual([
+      'The Doe family',
+      'The Lee family',
+    ]);
+    expect(post).not.toHaveBeenCalled();
+    expect(processCode).not.toHaveBeenCalled();
+  });
+
+  it('lists the household opened last on this device first', async () => {
+    localStorage.setItem('boshi.lastHousehold', 'p-lee');
+    const { medplum } = client([doe, lee]);
+    const result = await startSignIn(medplum, credentials);
+    expect(result.kind === 'choose' && result.households[0]?.projectId).toBe('p-lee');
+  });
+
+  it('opens the admin project when there is no household yet (a fresh server)', async () => {
+    const { medplum, post } = client([superAdmin]);
+    await startSignIn(medplum, credentials);
+    expect(post).toHaveBeenCalledWith('auth/profile', { login: 'l1', profile: 'm-admin' });
+  });
+
+  it('opens a given household directly', async () => {
+    const { medplum, startLogin } = client(undefined, 'c1');
+    await startSignIn(medplum, credentials, 'p-lee');
+    expect(startLogin).toHaveBeenCalledWith({ ...credentials, projectId: 'p-lee' });
+  });
+});
+
+describe('finishSignIn', () => {
+  it('signs in to the chosen household and remembers the list for switching', async () => {
+    const { medplum, post, processCode } = client(undefined);
+    const households = [
+      { projectId: 'p-lee', name: 'The Lee family', membershipId: 'm-lee' },
+      { projectId: 'p-doe', name: 'The Doe family', membershipId: 'm-doe' },
+    ];
+    await finishSignIn(medplum, 'l1', 'm-lee', households);
+    expect(post).toHaveBeenCalledWith('auth/profile', { login: 'l1', profile: 'm-lee' });
+    expect(processCode).toHaveBeenCalledWith('c2');
+    const saved = JSON.parse(localStorage.getItem('boshi.households') ?? '[]') as unknown[];
+    expect(saved).toHaveLength(2);
+    expect(JSON.stringify(saved)).not.toContain('m-lee');
+  });
+});
+
+describe('signIn', () => {
+  it('picks the household opened last without asking (for setup and invite links)', async () => {
+    localStorage.setItem('boshi.lastHousehold', 'p-lee');
+    const { medplum, post } = client([doe, lee]);
+    await signIn(medplum, credentials);
+    expect(post).toHaveBeenCalledWith('auth/profile', { login: 'l1', profile: 'm-lee' });
+  });
+
+  it('remembers the household it signed in to', async () => {
+    const { medplum } = client(undefined, 'c1');
+    await signIn(medplum, credentials);
+    expect(localStorage.getItem('boshi.lastHousehold')).toBe(medplum.getProject()?.id);
   });
 });
 
@@ -50,49 +130,5 @@ describe('unwrapProject', () => {
 
   it('rejects anything else', () => {
     expect(() => unwrapProject({ resourceType: 'Parameters', parameter: [] })).toThrow();
-  });
-});
-
-describe('signIn', () => {
-  afterEach(() => {
-    localStorage.clear();
-  });
-
-  it('names the remembered household, so a login that belongs to it is found', async () => {
-    localStorage.setItem('boshi.household', 'p-home');
-    const medplum = new MockClient();
-    const startLogin = vi
-      .spyOn(medplum, 'startLogin')
-      .mockResolvedValue({ login: 'l1', code: 'c1' });
-    vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
-    await signIn(medplum, { email: 'jane@example.com', password: 'blue-kite-42' });
-    expect(startLogin).toHaveBeenCalledWith({
-      email: 'jane@example.com',
-      password: 'blue-kite-42',
-      projectId: 'p-home',
-    });
-  });
-
-  it('tries again without a remembered household that no longer works', async () => {
-    localStorage.setItem('boshi.household', 'p-gone');
-    const medplum = new MockClient();
-    const startLogin = vi
-      .spyOn(medplum, 'startLogin')
-      .mockRejectedValueOnce(new Error('User not found'))
-      .mockResolvedValueOnce({ login: 'l1', code: 'c1' });
-    vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
-    await signIn(medplum, { email: 'john@example.com', password: 'blue-kite-42' });
-    expect(startLogin).toHaveBeenLastCalledWith({
-      email: 'john@example.com',
-      password: 'blue-kite-42',
-    });
-  });
-
-  it('remembers the household it signed in to', async () => {
-    const medplum = new MockClient();
-    vi.spyOn(medplum, 'startLogin').mockResolvedValue({ login: 'l1', code: 'c1' });
-    vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
-    await signIn(medplum, { email: 'john@example.com', password: 'blue-kite-42' });
-    expect(localStorage.getItem('boshi.household')).toBe(medplum.getProject()?.id);
   });
 });

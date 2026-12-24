@@ -3,7 +3,7 @@ import {
   emptyVisionPrescription,
   validateVisionPrescription,
   visionPrescriptionFromResponse,
-  type Author,
+  visionPrescriptionInput,
   type Eye,
   type EyeInput,
   type VisionPrescriptionInput,
@@ -25,32 +25,39 @@ import { DateInput } from '@mantine/dates';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { createReference } from '@medplum/core';
-import type { Patient } from '@medplum/fhirtypes';
+import type { Patient, VisionPrescription } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
 import { parseTypedDate } from '../../household.ts';
+import { currentAuthor, loadExisting } from '../summary/edit.ts';
 
 interface VisionPrescriptionModalProps {
   patient: Patient;
   firstName: string;
   onClose: () => void;
   onSaved: () => void;
+  /** The prescription to edit (opened prefilled from it); a new one when absent. */
+  editing?: VisionPrescription | undefined;
 }
 
 /**
  * The vision prescription form (ADR-008). It fills in the form's QuestionnaireResponse, turns it
  * into records with the same function a bot will use (@boshi/forms), and saves everything in one
- * transaction. Mount it only while open, so each entry starts fresh.
+ * transaction. Editing updates the prescription and its eye exam in place. Mount it only while
+ * open, so each entry starts fresh.
  */
 export function VisionPrescriptionModal({
   patient,
   firstName,
   onClose,
   onSaved,
+  editing,
 }: VisionPrescriptionModalProps) {
   const medplum = useMedplum();
   const phone = useMediaQuery('(max-width: 36em)');
-  const [input, setInput] = useState<VisionPrescriptionInput>(emptyVisionPrescription);
+  const [input, setInput] = useState<VisionPrescriptionInput>(() =>
+    editing ? visionPrescriptionInput(editing) : emptyVisionPrescription(),
+  );
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string>();
@@ -66,8 +73,8 @@ export function VisionPrescriptionModal({
     setSaveError(undefined);
     try {
       const now = new Date().toISOString();
-      const profile = medplum.getProfile();
-      const author = profile ? (createReference(profile) as Author) : undefined;
+      const author = currentAuthor(medplum);
+      const existing = editing ? await loadExisting(medplum, editing) : undefined;
       const response = buildVisionPrescriptionResponse(
         input,
         createReference(patient),
@@ -75,7 +82,11 @@ export function VisionPrescriptionModal({
         author,
       );
       await medplum.executeBatch(
-        visionPrescriptionFromResponse(response, { now, ...(author ? { author } : {}) }),
+        visionPrescriptionFromResponse(response, {
+          now,
+          ...(author ? { author } : {}),
+          ...(existing ? { existing } : {}),
+        }),
       );
       notifications.show({ message: `Saved ${firstName}'s prescription.` });
       onSaved();
@@ -89,7 +100,12 @@ export function VisionPrescriptionModal({
   const contacts = input.product === 'contact';
 
   return (
-    <Modal opened onClose={onClose} title="Glasses or contacts prescription" fullScreen={phone}>
+    <Modal
+      opened
+      onClose={onClose}
+      title={editing ? 'Edit prescription' : 'Glasses or contacts prescription'}
+      fullScreen={phone}
+    >
       <Stack>
         <Text size="sm" c="dimmed">
           Copy the numbers from the prescription. Leave out anything that isn't on it.

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   ageInYears,
+  applyMemberInput,
   buildMemberPatient,
   formatBirthDate,
   memberDisplayName,
+  memberInputOf,
   parseTypedDate,
   validateHouseholdName,
   validateMember,
@@ -119,5 +121,37 @@ describe('formatBirthDate', () => {
   it('spells the month out, whatever the time zone', () => {
     expect(formatBirthDate('1985-03-14')).toBe('Mar 14, 1985');
     expect(formatBirthDate('2005-11-01')).toBe('Nov 1, 2005');
+  });
+});
+
+describe('editing a member', () => {
+  it('reads and changes the name and birth date, keeping everything else', () => {
+    const patient = {
+      resourceType: 'Patient' as const,
+      id: 'p1',
+      gender: 'female' as const,
+      name: [
+        { use: 'official' as const, given: ['Mei'], family: 'Shen', prefix: ['Dr.'] },
+        { use: 'nickname' as const, given: ['Mimi'] },
+      ],
+      birthDate: '1990-01-02',
+    };
+    expect(memberInputOf(patient)).toEqual({
+      firstName: 'Mei',
+      lastName: 'Shen',
+      birthDate: '1990-01-02',
+    });
+    const edited = applyMemberInput(patient, {
+      firstName: ' Mei Lin ',
+      lastName: '',
+      birthDate: '',
+    });
+    expect(edited.name).toEqual([
+      { use: 'official', given: ['Mei', 'Lin'], prefix: ['Dr.'] },
+      { use: 'nickname', given: ['Mimi'] },
+    ]);
+    expect(edited.birthDate).toBeUndefined();
+    expect(edited.gender).toBe('female');
+    expect(patient.birthDate).toBe('1990-01-02');
   });
 });

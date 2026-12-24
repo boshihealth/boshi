@@ -28,6 +28,9 @@ describe('friendlySetPasswordError', () => {
     expect(friendlySetPasswordError(fail('Expired'))).toMatchObject({ linkDead: true });
     expect(friendlySetPasswordError(fail('Already used')).message).toMatch(/already been used/);
     expect(friendlySetPasswordError(fail('Incorrect secret')).linkDead).toBe(true);
+    expect(friendlySetPasswordError(fail('Expired')).message).toMatch(
+      /Ask your household admin for a new link/,
+    );
   });
 
   it('asks for another password when it was found in a breach', () => {

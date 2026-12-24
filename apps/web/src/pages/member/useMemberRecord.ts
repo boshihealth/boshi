@@ -1,3 +1,4 @@
+import { BLOOD_TYPE_CODE } from '@boshi/fhir-model';
 import type { MedplumClient } from '@medplum/core';
 import type {
   AllergyIntolerance,
@@ -6,7 +7,9 @@ import type {
   Immunization,
   MedicationRequest,
   MedicationStatement,
+  Observation,
   Patient,
+  Procedure,
   VisionPrescription,
 } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
@@ -23,6 +26,9 @@ export interface MemberRecord {
   allergies: Loaded<AllergyIntolerance>;
   conditions: Loaded<Condition>;
   vision: Loaded<VisionPrescription>;
+  procedures: Loaded<Procedure>;
+  /** Blood type Observations (LOINC 882-1); the newest is the member's blood type. */
+  bloodTypes: Loaded<Observation>;
 }
 
 const COUNT = '200';
@@ -39,22 +45,50 @@ async function list<T>(what: string, load: () => Promise<T[]>): Promise<Loaded<T
 export async function loadMemberRecord(medplum: MedplumClient, id: string): Promise<MemberRecord> {
   const opts = { cache: 'no-cache' as const };
   const byPatient = { patient: `Patient/${id}`, _count: COUNT };
-  const [patient, documents, requests, statements, vaccines, allergies, conditions, vision] =
-    await Promise.all([
-      medplum.readResource('Patient', id, opts),
-      list('documents', () => medplum.searchResources('DocumentReference', byPatient, opts)),
-      list('medicines', () => medplum.searchResources('MedicationRequest', byPatient, opts)),
-      list('medicines', () => medplum.searchResources('MedicationStatement', byPatient, opts)),
-      list('vaccines', () => medplum.searchResources('Immunization', byPatient, opts)),
-      list('allergies', () => medplum.searchResources('AllergyIntolerance', byPatient, opts)),
-      list('conditions', () => medplum.searchResources('Condition', byPatient, opts)),
-      list('prescriptions', () => medplum.searchResources('VisionPrescription', byPatient, opts)),
-    ]);
+  const [
+    patient,
+    documents,
+    requests,
+    statements,
+    vaccines,
+    allergies,
+    conditions,
+    vision,
+    procedures,
+    bloodTypes,
+  ] = await Promise.all([
+    medplum.readResource('Patient', id, opts),
+    list('documents', () => medplum.searchResources('DocumentReference', byPatient, opts)),
+    list('medicines', () => medplum.searchResources('MedicationRequest', byPatient, opts)),
+    list('medicines', () => medplum.searchResources('MedicationStatement', byPatient, opts)),
+    list('vaccines', () => medplum.searchResources('Immunization', byPatient, opts)),
+    list('allergies', () => medplum.searchResources('AllergyIntolerance', byPatient, opts)),
+    list('conditions', () => medplum.searchResources('Condition', byPatient, opts)),
+    list('prescriptions', () => medplum.searchResources('VisionPrescription', byPatient, opts)),
+    list('procedures', () => medplum.searchResources('Procedure', byPatient, opts)),
+    list('blood type', () =>
+      medplum.searchResources(
+        'Observation',
+        { ...byPatient, code: `${BLOOD_TYPE_CODE.system}|${BLOOD_TYPE_CODE.code}` },
+        opts,
+      ),
+    ),
+  ]);
   const medicines: Loaded<MedicationRequest | MedicationStatement> =
     requests.ok && statements.ok
       ? { ok: true, items: [...requests.items, ...statements.items] }
       : { ok: false, error: 'Could not load medicines. Try again in a moment.' };
-  return { patient, documents, medicines, vaccines, allergies, conditions, vision };
+  return {
+    patient,
+    documents,
+    medicines,
+    vaccines,
+    allergies,
+    conditions,
+    vision,
+    procedures,
+    bloodTypes,
+  };
 }
 
 /** The member's record; `reload` fetches it again, e.g. after adding something. */

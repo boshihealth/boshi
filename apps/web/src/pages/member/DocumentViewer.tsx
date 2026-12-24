@@ -1,29 +1,55 @@
-import { Alert, Anchor, Button, Center, Image, Loader, Modal, Stack, Text } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Center,
+  Divider,
+  Group,
+  Image,
+  Loader,
+  Modal,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
+import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { parseCda, type CdaDocument } from '../../member/ccda.ts';
-import { fileKind, type FileKind } from '../../member/documents.ts';
+import { canChangeDocument, fileKind, type FileKind } from '../../member/documents.ts';
 import { documentItem, formatRecordDate } from '../../member/records.ts';
 import { CcdView } from './CcdView.tsx';
+import { PdfPages } from './PdfPages.tsx';
 
 type ViewState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; kind: FileKind; url: string; ccd?: CdaDocument | undefined };
+  | { status: 'ready'; kind: FileKind; blob: Blob; url: string; ccd?: CdaDocument | undefined };
 
 /**
  * Shows one document. The file is fetched through the signed-in Medplum client (which handles
  * Binary URLs and the signed storage links Medplum hands out) and shown from a local blob URL:
- * photos inline, PDFs in a new tab, CCDs as readable sections. Mount with a `key` per document.
+ * photos and PDF pages inline, CCDs as readable sections. Mount with a `key` per document.
+ * A document the family added can have its details edited or be removed from here.
  */
-export function DocumentViewer({ doc, onClose }: { doc: DocumentReference; onClose: () => void }) {
+export function DocumentViewer({
+  doc,
+  onClose,
+  onEdit,
+  onRemove,
+}: {
+  doc: DocumentReference;
+  onClose: () => void;
+  onEdit?: (() => void) | undefined;
+  onRemove?: (() => void) | undefined;
+}) {
   const medplum = useMedplum();
   const phone = useMediaQuery('(max-width: 36em)');
   const [state, setState] = useState<ViewState>({ status: 'loading' });
   const item = documentItem(doc);
   const fileName = doc.content[0]?.attachment.title;
+  const changeable = canChangeDocument(doc);
 
   useEffect(() => {
     // An object, not a plain flag, so the checks after each await read its current value.
@@ -39,13 +65,18 @@ export function DocumentViewer({ doc, onClose }: { doc: DocumentReference; onClo
         throw new Error('no file');
       }
       const blob = await medplum.download(attachment.url);
+      // A web page instead of the file means the link went somewhere other than Medplum's
+      // file storage (for example a wrong server address); never show that page as the file.
+      if (blob.type.startsWith('text/html')) {
+        throw new Error('not the file');
+      }
       const kind = fileKind(attachment.contentType ?? blob.type, attachment.title);
       const ccd = kind === 'xml' ? parseCda(await blob.text()) : undefined;
       if (run.cancelled) {
         return;
       }
       objectUrl = URL.createObjectURL(blob);
-      setState({ status: 'ready', kind, url: objectUrl, ccd });
+      setState({ status: 'ready', kind, blob, url: objectUrl, ccd });
     })().catch(() => {
       if (!run.cancelled) {
         setState({
@@ -83,14 +114,7 @@ export function DocumentViewer({ doc, onClose }: { doc: DocumentReference; onClo
             {state.kind === 'image' && (
               <Image src={state.url} alt={item.title} fit="contain" radius="sm" />
             )}
-            {state.kind === 'pdf' && (
-              <Stack gap="xs" align="flex-start">
-                <Text size="sm">This is a PDF. It opens in a new tab.</Text>
-                <Button component="a" href={state.url} target="_blank" rel="noopener noreferrer">
-                  Open PDF
-                </Button>
-              </Stack>
-            )}
+            {state.kind === 'pdf' && <PdfPages data={state.blob} title={item.title} />}
             {state.kind === 'xml' &&
               (state.ccd ? (
                 <CcdView doc={state.ccd} />
@@ -105,6 +129,34 @@ export function DocumentViewer({ doc, onClose }: { doc: DocumentReference; onClo
             <Anchor href={state.url} download={fileName ?? 'document'} size="sm">
               Download a copy
             </Anchor>
+          </>
+        )}
+        {(onEdit ?? onRemove) && (
+          <>
+            <Divider />
+            {changeable ? (
+              <Group gap="sm">
+                {onEdit && (
+                  <Button variant="default" leftSection={<IconPencil size={16} />} onClick={onEdit}>
+                    Edit details
+                  </Button>
+                )}
+                {onRemove && (
+                  <Button
+                    variant="subtle"
+                    color="red"
+                    leftSection={<IconTrash size={16} />}
+                    onClick={onRemove}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </Group>
+            ) : (
+              <Text size="xs" c="dimmed">
+                This document came from a patient portal, so it can only be changed there.
+              </Text>
+            )}
           </>
         )}
       </Stack>

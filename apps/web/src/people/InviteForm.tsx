@@ -14,7 +14,17 @@ import type { Patient } from '@medplum/fhirtypes';
 import { useState, type SyntheticEvent } from 'react';
 import { emptyMember, memberDisplayName, validateMember, type MemberInput } from '../household.ts';
 import { MemberFields } from '../pages/MemberFields.tsx';
-import { invitePerson, validateInvite, type InviteInput, type InviteLink } from './people.ts';
+import {
+  useOtherAdminHouseholds,
+  type AdminHousehold,
+} from '../households/useOtherAdminHouseholds.ts';
+import {
+  invitePerson,
+  inviteToOtherHousehold,
+  validateInvite,
+  type InviteInput,
+  type InviteResult,
+} from './people.ts';
 import { SharingFields } from './SharingFields.tsx';
 import type { Sharing, SharingPolicies } from './sharing.ts';
 
@@ -27,7 +37,16 @@ interface InviteFormProps {
   takenPatientIds: readonly string[];
   policies: SharingPolicies;
   onCancel: () => void;
-  onInvited: (link: InviteLink, firstName: string) => void;
+  onInvited: (outcome: InviteOutcome) => void;
+}
+
+/** What happened, for the panel shown after an invite. */
+export interface InviteOutcome {
+  result: InviteResult;
+  firstName: string;
+  /** Other households they were added to, and any where that didn't work. */
+  alsoAdded: string[];
+  notAdded: string[];
 }
 
 /** Invite a parent: who they are in the family, their email, and what they can see. */
@@ -50,6 +69,8 @@ export function InviteForm({
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const others = useOtherAdminHouseholds();
+  const [alsoIn, setAlsoIn] = useState<string[]>([]);
 
   const isNew = choice === NEW_MEMBER;
   const input: InviteInput = {
@@ -74,8 +95,13 @@ export function InviteForm({
     setBusy(true);
     setFailure(undefined);
     try {
-      const { link } = await invitePerson(medplum, input, policies);
-      onInvited(link, input.firstName.trim());
+      const result = await invitePerson(medplum, input, policies);
+      const chosen = (others ?? []).filter((o) => alsoIn.includes(o.household.projectId));
+      const birthDate = isNew
+        ? newMember.birthDate
+        : (patients.find((p) => p.id === choice)?.birthDate ?? '');
+      const { alsoAdded, notAdded } = await addToOthers(chosen, input, birthDate);
+      onInvited({ result, firstName: input.firstName.trim(), alsoAdded, notAdded });
     } catch (err) {
       setFailure(err instanceof Error ? err.message : 'The invite did not go through.');
     } finally {
@@ -87,10 +113,11 @@ export function InviteForm({
     <form onSubmit={(e) => void handleSubmit(e)} noValidate>
       <Stack>
         <Text size="sm" c="dimmed">
-          You’ll get a link to send them. Nothing is emailed.
+          If they’re new to Boshi, you’ll get a link to send them. Nothing is emailed.
         </Text>
         <NativeSelect
           label="Who are you inviting?"
+          withAsterisk
           description="Pick them from your family, or add them."
           value={choice}
           data={[
@@ -105,7 +132,7 @@ export function InviteForm({
           }}
         />
         {isNew ? (
-          <MemberFields value={newMember} onChange={setNewMember} />
+          <MemberFields value={newMember} onChange={setNewMember} lastNameRequired />
         ) : !choice ? null : (
           <Grid gutter="sm">
             <Grid.Col span={6}>
@@ -159,6 +186,38 @@ export function InviteForm({
             name={firstName}
           />
         )}
+        {others && others.length > 0 && (
+          <Stack gap={6}>
+            <Text size="sm" fw={500}>
+              Which households do they join?
+            </Text>
+            <Checkbox
+              checked
+              disabled
+              readOnly
+              label={`${medplum.getProject()?.name ?? 'This household'} (this one)`}
+            />
+            <Checkbox.Group value={alsoIn} onChange={setAlsoIn} aria-label="Other households">
+              <Stack gap={6}>
+                {others.map((o) => (
+                  <Checkbox
+                    key={o.household.projectId}
+                    value={o.household.projectId}
+                    label={o.household.name}
+                  />
+                ))}
+              </Stack>
+            </Checkbox.Group>
+            <Text size="xs" c="dimmed">
+              In another household they’re added as a new family member there.
+              {admin
+                ? ''
+                : sharing.kind === 'everyone'
+                  ? ' They see everyone there too.'
+                  : ' They see only themselves there until you share more in that household.'}
+            </Text>
+          </Stack>
+        )}
         {showErrors && error && <Alert color="red">{error}</Alert>}
         {failure && <Alert color="red">{failure}</Alert>}
         <Group justify="flex-end">
@@ -172,6 +231,29 @@ export function InviteForm({
       </Stack>
     </form>
   );
+}
+
+/** Adds the person to each other household chosen, one at a time, noting where it didn't work. */
+async function addToOthers(
+  chosen: readonly AdminHousehold[],
+  input: InviteInput,
+  birthDate: string,
+): Promise<{ alsoAdded: string[]; notAdded: string[] }> {
+  const alsoAdded: string[] = [];
+  const notAdded: string[] = [];
+  for (const other of chosen) {
+    try {
+      await inviteToOtherHousehold(
+        { householdName: other.household.name, client: other.client },
+        input,
+        birthDate,
+      );
+      alsoAdded.push(other.household.name);
+    } catch {
+      notAdded.push(other.household.name);
+    }
+  }
+  return { alsoAdded, notAdded };
 }
 
 function namesOf(patient: Patient | undefined): { firstName: string; lastName: string } {

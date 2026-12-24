@@ -1,0 +1,6 @@
+# Build context is the repo root: send only what the accounts image copies.
+*
+!packages/fhir-model/package.json
+!packages/fhir-model/src
+!services/accounts/package.json
+!services/accounts/src

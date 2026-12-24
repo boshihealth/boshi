@@ -4,24 +4,31 @@ import type {
   BundleEntry,
   Encounter,
   Patient,
-  Provenance,
   Questionnaire,
   QuestionnaireItem,
   QuestionnaireResponse,
   QuestionnaireResponseItem,
   QuestionnaireResponseItemAnswer,
   Reference,
-  Resource,
   VisionPrescription,
   VisionPrescriptionLensSpecification,
 } from '@medplum/fhirtypes';
+import {
+  answersByLinkId,
+  asEdit,
+  authorProvenance,
+  dateOnly,
+  existingOf,
+  planRecord,
+  planResponse,
+  ProvenanceActivities,
+  type Author,
+  type ConvertOptions,
+} from './common.ts';
 import { newUuid } from './uuid.ts';
 
 /** FHIR's example code system for VisionPrescription products: lens (glasses) or contact. */
 const PRODUCT_SYSTEM = 'http://terminology.hl7.org/CodeSystem/ex-visionprescriptionproduct';
-
-/** Who can enter a form: a parent's login profile, or the member themself. */
-export type Author = NonNullable<QuestionnaireResponse['author']>;
 
 export type LensProduct = 'lens' | 'contact';
 export type Eye = 'right' | 'left';
@@ -104,6 +111,31 @@ export const emptyVisionPrescription = (): VisionPrescriptionInput => ({
   left: emptyEye(),
   notes: '',
 });
+
+const lensText = (n: number | undefined) =>
+  n === undefined ? '' : n === 0 ? '0.00' : n > 0 ? `+${n.toFixed(2)}` : n.toFixed(2);
+
+/** The form filled in from a saved prescription, for editing it. */
+export function visionPrescriptionInput(vp: VisionPrescription): VisionPrescriptionInput {
+  const eyeInput = (eye: Eye): EyeInput => {
+    const lens = vp.lensSpecification.find((l) => l.eye === eye);
+    return {
+      sphere: lensText(lens?.sphere ?? lens?.power),
+      cylinder: lensText(lens?.cylinder),
+      axis: lens?.axis === undefined ? '' : String(lens.axis),
+      add: lensText(lens?.add),
+    };
+  };
+  const contact = vp.lensSpecification.some((l) => l.product.coding?.[0]?.code === 'contact');
+  return {
+    date: dateOnly(vp.dateWritten),
+    doctor: vp.prescriber.display ?? '',
+    product: contact ? 'contact' : 'lens',
+    right: eyeInput('right'),
+    left: eyeInput('left'),
+    notes: vp.lensSpecification.find((l) => l.note?.[0]?.text)?.note?.[0]?.text ?? '',
+  };
+}
 
 /**
  * Reads a lens number as written on a prescription: "-1.25", "+0.50", "−2" (a typographic minus),
@@ -243,31 +275,6 @@ export function buildVisionPrescriptionResponse(
   };
 }
 
-/** Every answer item in a response, nested groups included, by linkId. */
-function answersByLinkId(items: QuestionnaireResponseItem[] | undefined) {
-  const result = new Map<string, QuestionnaireResponseItemAnswer>();
-  const walk = (list: QuestionnaireResponseItem[] | undefined) => {
-    for (const item of list ?? []) {
-      const first = item.answer?.[0];
-      if (first) {
-        result.set(item.linkId, first);
-      }
-      walk(item.item);
-    }
-  };
-  walk(items);
-  return result;
-}
-
-export interface ConvertOptions {
-  /** Who entered it (the signed-in parent's profile). Defaults to the response's author, then subject. */
-  author?: Author;
-  /** When the records are written (an instant). Defaults to now. */
-  now?: string;
-  /** Makes the bundle's temporary ids; for tests. */
-  newId?: () => string;
-}
-
 /**
  * Turns a vision prescription QuestionnaireResponse into a FHIR transaction: an `Encounter` for the
  * eye exam, the `VisionPrescription`, and a `Provenance` that links both to the response. A response
@@ -329,96 +336,81 @@ export function visionPrescriptionFromResponse(
     throw new Error('The response has no lens values for either eye.');
   }
 
-  const responseUrl = response.id ? undefined : `urn:uuid:${newId()}`;
-  const responseRef: Reference<QuestionnaireResponse> = {
-    reference: responseUrl ?? `QuestionnaireResponse/${response.id ?? ''}`,
-  };
-  const encounterUrl = `urn:uuid:${newId()}`;
-  const prescriptionUrl = `urn:uuid:${newId()}`;
   const author = options.author ?? response.author ?? patient;
+  const existingEncounter = existingOf<Encounter>(options, 'Encounter');
+  const existingPrescription = existingOf<VisionPrescription>(options, 'VisionPrescription');
 
-  const encounter: Encounter = {
-    resourceType: 'Encounter',
-    meta,
-    status: 'finished',
-    class: {
-      system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
-      code: 'AMB',
-      display: 'ambulatory',
-    },
-    type: [{ text: 'Eye exam' }],
-    subject: patient,
-    period: { start: date, end: date },
-    ...(doctor ? { participant: [{ individual: { display: doctor } }] } : {}),
-  };
-
-  const prescription: VisionPrescription = {
-    resourceType: 'VisionPrescription',
-    meta,
-    status: 'active',
-    created: now,
-    patient,
-    encounter: { reference: encounterUrl },
-    dateWritten: date,
-    // Required by FHIR; with no name typed we say it is unknown rather than leave it out.
-    prescriber: doctor
-      ? { display: doctor }
-      : {
-          extension: [
-            {
-              url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason',
-              valueCode: 'unknown',
-            },
-          ],
-        },
-    lensSpecification,
-  };
-
-  const provenance: Provenance = {
-    resourceType: 'Provenance',
-    meta,
-    target: [
-      { reference: encounterUrl },
-      { reference: prescriptionUrl },
-      ...(responseUrl ? [responseRef] : []),
-    ],
-    recorded: now,
-    agent: [
-      {
-        type: {
-          coding: [
-            {
-              system: 'http://terminology.hl7.org/CodeSystem/provenance-participant-type',
-              code: 'author',
-              display: 'Author',
-            },
-          ],
-        },
-        who: author,
+  const planned = planResponse(response, options, newId);
+  const encounter: Encounter = asEdit<Encounter>(
+    {
+      resourceType: 'Encounter',
+      meta,
+      status: 'finished',
+      class: {
+        system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
+        code: 'AMB',
+        display: 'ambulatory',
       },
-    ],
-    entity: [{ role: 'source', what: responseRef }],
-  };
+      type: [{ text: 'Eye exam' }],
+      subject: patient,
+      period: { start: date, end: date },
+      ...(doctor ? { participant: [{ individual: { display: doctor } }] } : {}),
+    },
+    existingEncounter,
+  );
+  const encounterEntry = planRecord(encounter, options, newId);
 
-  const post = (fullUrl: string, resource: Resource): BundleEntry => ({
-    fullUrl,
-    resource,
-    request: { method: 'POST', url: resource.resourceType },
-  });
+  const prescription: VisionPrescription = asEdit<VisionPrescription>(
+    {
+      resourceType: 'VisionPrescription',
+      meta,
+      status: 'active',
+      // When it was first written down; an edit keeps that.
+      created: existingPrescription?.created ?? now,
+      patient,
+      encounter: { reference: encounterEntry.reference },
+      dateWritten: date,
+      // Required by FHIR; with no name typed we say it is unknown rather than leave it out.
+      prescriber: doctor
+        ? { display: doctor }
+        : {
+            extension: [
+              {
+                url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason',
+                valueCode: 'unknown',
+              },
+            ],
+          },
+      lensSpecification,
+    },
+    existingPrescription,
+  );
+  const prescriptionEntry = planRecord(prescription, options, newId);
+  const provenance = authorProvenance(
+    [
+      { reference: encounterEntry.reference },
+      { reference: prescriptionEntry.reference },
+      ...(planned.entry ? [planned.reference] : []),
+    ],
+    author,
+    now,
+    existingPrescription ? ProvenanceActivities.update : ProvenanceActivities.create,
+    planned.reference,
+  );
   const entry: BundleEntry[] = [];
-  if (responseUrl) {
-    entry.push(
-      post(responseUrl, {
-        ...response,
-        meta: { ...response.meta, source: meta.source },
-        encounter: { reference: encounterUrl },
-      }),
-    );
+  if (planned.entry) {
+    entry.push({
+      ...planned.entry,
+      resource: {
+        ...(planned.entry.resource as QuestionnaireResponse),
+        encounter: { reference: encounterEntry.reference },
+      },
+    });
   }
   entry.push(
-    post(encounterUrl, encounter),
-    post(prescriptionUrl, prescription),
-    post(`urn:uuid:${newId()}`, provenance),
+    encounterEntry.entry,
+    prescriptionEntry.entry,
+    planRecord(provenance, {}, newId).entry,
   );
   return { resourceType: 'Bundle', type: 'transaction', entry };
 }

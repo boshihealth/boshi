@@ -11,12 +11,21 @@ import {
 } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState, type SyntheticEvent } from 'react';
-import { signIn, SUPER_ADMIN_PROJECT_NAME, type Credentials } from '../auth.ts';
+import {
+  finishSignIn,
+  startSignIn,
+  SUPER_ADMIN_PROJECT_NAME,
+  type Credentials,
+  type SignInResult,
+} from '../auth.ts';
+import { HouseholdChoice } from '../households/HouseholdChoice.tsx';
 
 interface SignInPageProps {
   /** Called with the credentials when the server has no household yet, so setup can use them. */
   onFirstRun: (credentials: Credentials) => void;
 }
+
+type Choosing = Extract<SignInResult, { kind: 'choose' }>;
 
 export function SignInPage({ onFirstRun }: SignInPageProps) {
   const medplum = useMedplum();
@@ -24,14 +33,20 @@ export function SignInPage({ onFirstRun }: SignInPageProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // Someone in several households picks one after their password is checked.
+  const [choosing, setChoosing] = useState<Choosing>();
+  const [opening, setOpening] = useState<string>();
 
   async function handleSubmit(event: SyntheticEvent) {
     event.preventDefault();
     setBusy(true);
     setError(undefined);
     try {
-      await signIn(medplum, { email, password });
-      if (medplum.getProject()?.name === SUPER_ADMIN_PROJECT_NAME) {
+      const result = await startSignIn(medplum, { email, password });
+      if (result.kind === 'choose') {
+        setChoosing(result);
+        setPassword('');
+      } else if (medplum.getProject()?.name === SUPER_ADMIN_PROJECT_NAME) {
         onFirstRun({ email, password });
       }
     } catch (err) {
@@ -41,40 +56,80 @@ export function SignInPage({ onFirstRun }: SignInPageProps) {
     }
   }
 
+  async function choose(projectId: string) {
+    const household = choosing?.households.find((h) => h.projectId === projectId);
+    if (!choosing || !household?.membershipId) {
+      return;
+    }
+    setOpening(projectId);
+    setError(undefined);
+    try {
+      await finishSignIn(medplum, choosing.login, household.membershipId, choosing.households);
+    } catch {
+      // The sign-in step can run out while the list is open; start again from the password.
+      setChoosing(undefined);
+      setError("Sorry, that didn't work. Please sign in again.");
+    } finally {
+      setOpening(undefined);
+    }
+  }
+
   return (
     <Center mih="100vh" p="md">
       <Paper withBorder shadow="sm" p="xl" w="100%" maw={420}>
-        <form onSubmit={(e) => void handleSubmit(e)}>
+        {choosing ? (
           <Stack>
             <div>
-              <Title order={2}>Boshi Health</Title>
-              <Text c="dimmed">Your family's health, in one place.</Text>
+              <Title order={2}>Which household?</Title>
+              <Text c="dimmed">You belong to more than one. You can switch any time.</Text>
             </div>
-            {error && <Alert color="red">{error}</Alert>}
-            <TextInput
-              label="Email"
-              type="email"
-              autoComplete="username"
-              required
-              value={email}
-              onChange={(e) => {
-                setEmail(e.currentTarget.value);
-              }}
+            <HouseholdChoice
+              households={choosing.households}
+              busyProjectId={opening}
+              onChoose={(id) => void choose(id)}
             />
-            <PasswordInput
-              label="Password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => {
-                setPassword(e.currentTarget.value);
+            <Button
+              variant="subtle"
+              onClick={() => {
+                setChoosing(undefined);
               }}
-            />
-            <Button type="submit" loading={busy}>
-              Sign in
+            >
+              Use a different account
             </Button>
           </Stack>
-        </form>
+        ) : (
+          <form onSubmit={(e) => void handleSubmit(e)}>
+            <Stack>
+              <div>
+                <Title order={2}>Boshi Health</Title>
+                <Text c="dimmed">Your family's health, in one place.</Text>
+              </div>
+              {error && <Alert color="red">{error}</Alert>}
+              <TextInput
+                label="Email"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.currentTarget.value);
+                }}
+              />
+              <PasswordInput
+                label="Password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.currentTarget.value);
+                }}
+              />
+              <Button type="submit" loading={busy}>
+                Sign in
+              </Button>
+            </Stack>
+          </form>
+        )}
       </Paper>
     </Center>
   );

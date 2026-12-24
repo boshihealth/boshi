@@ -1,77 +1,117 @@
 import type { LoginAuthenticationResponse, MedplumClient } from '@medplum/core';
-import type { ProjectMembership } from '@medplum/fhirtypes';
-import { rememberedHousehold, rememberHousehold } from './people/household-memory.ts';
+import {
+  currentHousehold,
+  householdsFromMemberships,
+  lastHousehold,
+  orderHouseholds,
+  rememberHouseholds,
+  rememberLastHousehold,
+  SUPER_ADMIN_PROJECT_NAME,
+  type HouseholdOption,
+} from './households/households.ts';
 
-/** Name Medplum gives its built-in server admin project (see Medplum's seed). */
-export const SUPER_ADMIN_PROJECT_NAME = 'Super Admin';
+export { SUPER_ADMIN_PROJECT_NAME };
 
 export interface Credentials {
   email: string;
   password: string;
 }
 
+/** How a sign-in went: in, or the person is in several households and picks one. */
+export type SignInResult =
+  { kind: 'signed-in' } | { kind: 'choose'; login: string; households: HouseholdOption[] };
+
 /**
- * Picks which project to sign in to when an account belongs to several.
- * A specific project wins; otherwise any household beats Medplum's admin project,
- * so the installer lands on the family's record and not the admin console.
+ * Signs in with email and password. Logins belong to the server, not one household, so nothing
+ * but the email and password is needed:
+ * - one household: straight in;
+ * - several: returns them (last opened first) for the person to choose, then call finishSignIn;
+ * - none, only Medplum's admin project: in to that, which means this is a fresh server and
+ *   setup runs. Medplum's admin project is never offered as a household.
+ * `projectId` opens that household directly (setup and switching households use it).
  */
-export function chooseMembership(
-  memberships: readonly ProjectMembership[],
-  preferredProjectId?: string,
-): ProjectMembership | undefined {
-  if (preferredProjectId) {
-    const preferred = memberships.find(
-      (m) => m.project.reference === `Project/${preferredProjectId}`,
-    );
-    if (preferred) {
-      return preferred;
-    }
+export async function startSignIn(
+  medplum: MedplumClient,
+  credentials: Credentials,
+  projectId?: string,
+): Promise<SignInResult> {
+  const response = await medplum.startLogin(
+    projectId ? { ...credentials, projectId } : credentials,
+  );
+  if (response.mfaRequired || response.mfaEnrollRequired) {
+    throw new Error('This account uses two-step sign-in, which Boshi does not support yet.');
   }
-  return memberships.find((m) => m.project.display !== SUPER_ADMIN_PROJECT_NAME) ?? memberships[0];
+  if (response.code) {
+    await finishWithCode(medplum, response.code, undefined);
+    return { kind: 'signed-in' };
+  }
+  const memberships = response.memberships ?? [];
+  const households = householdsFromMemberships(memberships);
+  if (households.length === 0) {
+    const admin = memberships.find((m) => m.project.display === SUPER_ADMIN_PROJECT_NAME);
+    if (!admin?.id) {
+      throw new Error('This account is not part of any household yet.');
+    }
+    await finishSignIn(medplum, response.login, admin.id, []);
+    return { kind: 'signed-in' };
+  }
+  const only = households.length === 1 ? households[0] : undefined;
+  if (only?.membershipId) {
+    await finishSignIn(medplum, response.login, only.membershipId, households);
+    return { kind: 'signed-in' };
+  }
+  return { kind: 'choose', login: response.login, households: orderHouseholds(households) };
+}
+
+/** Finishes a sign-in in the chosen membership's household. */
+export async function finishSignIn(
+  medplum: MedplumClient,
+  login: string,
+  membershipId: string,
+  households: readonly HouseholdOption[],
+): Promise<void> {
+  const chosen = await medplum.post<LoginAuthenticationResponse>('auth/profile', {
+    login,
+    profile: membershipId,
+  });
+  if (!chosen.code) {
+    throw new Error('Sign-in did not complete. Please try again.');
+  }
+  await finishWithCode(medplum, chosen.code, households);
+}
+
+async function finishWithCode(
+  medplum: MedplumClient,
+  code: string,
+  households: readonly HouseholdOption[] | undefined,
+): Promise<void> {
+  await medplum.processCode(code);
+  const open = currentHousehold(medplum);
+  if (households && households.length > 0) {
+    rememberHouseholds(households);
+  } else {
+    // Medplum went straight in: this household is the only one this sign-in knows about.
+    rememberHouseholds(open ? [open] : []);
+  }
+  rememberLastHousehold(open?.projectId);
 }
 
 /**
- * Signs in with email and password, choosing a project automatically (see chooseMembership).
- * The household is named in the request when known (given, in the URL or remembered on this
- * device), because Medplum only finds logins that belong to a household (invited parents) that way.
+ * Signs in without asking anything: to `projectId` if given, else to the household opened last
+ * on this device, else the first. For setup and the set-password page, which can't stop to ask.
  */
 export async function signIn(
   medplum: MedplumClient,
   credentials: Credentials,
-  preferredProjectId?: string,
+  projectId?: string,
 ): Promise<void> {
-  const projectId = preferredProjectId ?? rememberedHousehold();
-  let response: LoginAuthenticationResponse;
-  try {
-    response = await medplum.startLogin(projectId ? { ...credentials, projectId } : credentials);
-  } catch (err) {
-    // A remembered household can be out of date (e.g. a reinstalled server); try without it.
-    if (!projectId || preferredProjectId) {
-      throw err;
+  const result = await startSignIn(medplum, credentials, projectId);
+  if (result.kind === 'choose') {
+    const last = lastHousehold();
+    const pick = result.households.find((h) => h.projectId === last) ?? result.households[0];
+    if (!pick?.membershipId) {
+      throw new Error('This account is not part of any household yet.');
     }
-    response = await medplum.startLogin(credentials);
-  }
-  if (response.mfaRequired || response.mfaEnrollRequired) {
-    throw new Error('This account uses two-step sign-in, which Boshi does not support yet.');
-  }
-  let code = response.code;
-  if (!code && response.memberships) {
-    const membership = chooseMembership(response.memberships, preferredProjectId);
-    if (!membership?.id) {
-      throw new Error('This account is not part of any household.');
-    }
-    const chosen = await medplum.post<LoginAuthenticationResponse>('auth/profile', {
-      login: response.login,
-      profile: membership.id,
-    });
-    code = chosen.code;
-  }
-  if (!code) {
-    throw new Error('Sign-in did not complete. Please try again.');
-  }
-  await medplum.processCode(code);
-  const project = medplum.getProject();
-  if (project?.name !== SUPER_ADMIN_PROJECT_NAME) {
-    rememberHousehold(project?.id);
+    await finishSignIn(medplum, result.login, pick.membershipId, result.households);
   }
 }

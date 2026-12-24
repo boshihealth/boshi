@@ -1,0 +1,19 @@
+{
+  "name": "@boshi/accounts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Boshi accounts service: invite links, re-sent invites, admin password resets, and linked profiles across households.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@boshi/fhir-model": "*"
+  },
+  "devDependencies": {
+    "@medplum/fhirtypes": "5.3.1"
+  }
+}

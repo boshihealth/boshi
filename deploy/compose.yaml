@@ -164,6 +164,47 @@ services:
       timeout: 5s
       retries: 5
 
+  # Boshi accounts service (services/accounts): makes invite links, sends invites again and lets
+  # household admins reset a member's password. It is the only Boshi service that uses the
+  # super-admin client; browsers call it with their own sign-in, and it checks they are an admin
+  # of that household (or, for linked profiles, that it is their own record). The web app reaches
+  # it at /api/accounts (Vite's proxy in development). Built from the repo root, as it uses the
+  # shared @boshi/fhir-model package.
+  accounts:
+    build:
+      context: ..
+      dockerfile: services/accounts/Dockerfile
+    image: boshi/accounts:dev
+    restart: unless-stopped
+    depends_on:
+      medplum-server:
+        condition: service_healthy
+    ports:
+      - '${BOSHI_BIND_ADDRESS:-127.0.0.1}:${BOSHI_ACCOUNTS_PORT:-8104}:8104'
+    environment:
+      BOSHI_ACCOUNTS_HOST: 0.0.0.0
+      BOSHI_ACCOUNTS_PORT: 8104
+      BOSHI_ACCOUNTS_MEDPLUM_URL: http://medplum-server:8103/
+      BOSHI_ACCOUNTS_CLIENT_ID: ${BOSHI_SETUP_CLIENT_ID:?Set BOSHI_SETUP_CLIENT_ID in deploy/.env}
+      BOSHI_ACCOUNTS_CLIENT_SECRET: ${BOSHI_SETUP_CLIENT_SECRET:?Set BOSHI_SETUP_CLIENT_SECRET in deploy/.env}
+      # Where family members open Boshi: links in invites point here. Not taken from requests.
+      BOSHI_ACCOUNTS_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:5173}
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:8104/api/accounts/health").then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Coming next (not built yet):
   #   web        - Boshi family web app, incl. first-run setup (apps/web)
   #   connector  - connector service running the connector plugins (services/connector)

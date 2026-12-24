@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test-utils.tsx';
 import { SetPasswordPage } from './SetPasswordPage.tsx';
 
-const url = '/setpassword/req-1/secret-1?household=p-doe&email=jane%40example.com';
+const url = '/setpassword/req-1/secret-1?email=jane%40example.com';
 const path = '/setpassword/:id/:secret';
 
 describe('SetPasswordPage', () => {
@@ -25,7 +25,7 @@ describe('SetPasswordPage', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('sets the password, then signs in to the household from the link', async () => {
+  it("sets the password with one of Medplum's links, then signs in", async () => {
     const medplum = new MockClient();
     const post = vi.spyOn(medplum, 'post').mockResolvedValue({});
     const startLogin = vi
@@ -43,7 +43,6 @@ describe('SetPasswordPage', () => {
       expect(startLogin).toHaveBeenCalledWith({
         email: 'jane@example.com',
         password: 'blue-kite-42',
-        projectId: 'p-doe',
       });
     });
     expect(post).toHaveBeenCalledWith('auth/setpassword', {
@@ -64,6 +63,21 @@ describe('SetPasswordPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save and sign in' }));
 
     expect(await screen.findByText(/This link has expired/)).toBeDefined();
+    expect(screen.getByText(/Ask your household admin for a new link/)).toBeDefined();
     expect(screen.getByRole('button', { name: 'Go to sign in' })).toBeDefined();
+  });
+
+  it('explains that an invite link from the old version no longer works', () => {
+    const medplum = new MockClient();
+    const post = vi.spyOn(medplum, 'post');
+    renderWithProviders(<SetPasswordPage />, {
+      medplum,
+      url: '/setpassword/invite/start?email=jane%40example.com#Code123',
+      path,
+    });
+    expect(screen.getByText(/older version of Boshi/)).toBeDefined();
+    expect(screen.getByText(/Ask your household admin for a new link/)).toBeDefined();
+    expect(screen.queryByLabelText(/New password/)).toBeNull();
+    expect(post).not.toHaveBeenCalled();
   });
 });

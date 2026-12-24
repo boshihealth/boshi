@@ -18,14 +18,18 @@ import { notifications } from '@mantine/notifications';
 import { useMedplum } from '@medplum/react-hooks';
 import type { Patient } from '@medplum/fhirtypes';
 import { useEffect, useState } from 'react';
-import { InviteForm } from '../../people/InviteForm.tsx';
+import { householdNames } from '../../households/linked.ts';
+import { InviteForm, type InviteOutcome } from '../../people/InviteForm.tsx';
 import { InviteLinkPanel } from '../../people/InviteLinkPanel.tsx';
 import {
+  describeInvite,
   describeSharing,
   firstNameOf,
-  getPasswordLink,
   loadPeople,
+  needsThisIsMe,
   removeAccess,
+  resendInvite,
+  resetPassword,
   saveAccess,
   whyCannotChangeAdmin,
   whyCannotRemove,
@@ -35,10 +39,21 @@ import {
 } from '../../people/people.ts';
 import { SharingFields } from '../../people/SharingFields.tsx';
 import type { Sharing } from '../../people/sharing.ts';
+import { ThisIsMe } from './ThisIsMe.tsx';
 
 type Dialog =
   | { kind: 'invite' }
-  | { kind: 'link'; link: InviteLink; name: string; purpose: 'invite' | 'reset' }
+  | {
+      kind: 'link';
+      link: InviteLink;
+      name: string;
+      purpose: 'invite' | 'reset';
+      replaced?: boolean;
+      outcome?: InviteOutcome;
+    }
+  | { kind: 'existing'; outcome: InviteOutcome }
+  | { kind: 'pending-elsewhere'; outcome: InviteOutcome }
+  | { kind: 'reset'; person: Person }
   | { kind: 'manage'; person: Person }
   | { kind: 'remove'; person: Person };
 
@@ -96,9 +111,22 @@ export function PeopleSettings() {
         <Text c="dimmed">Who can sign in, and which family members they see.</Text>
       </div>
       {loadError && <Alert color="red">{loadError}</Alert>}
+      {data?.loginsError && (
+        <Alert color="yellow" title="Can’t check invites right now">
+          {data.loginsError}
+        </Alert>
+      )}
       {!data && !loadError && <Loader />}
       {data && (
         <>
+          {needsThisIsMe(medplum) && (
+            <ThisIsMe
+              patients={data.patients.filter(
+                (p) => !data.people.some((person) => person.patientId === p.id),
+              )}
+              onLinked={reload}
+            />
+          )}
           <Stack gap="sm">
             {data.people.map((person) => (
               <PersonCard
@@ -110,7 +138,17 @@ export function PeopleSettings() {
                   setDialog({ kind: 'manage', person });
                 }}
                 onLink={(link) => {
-                  setDialog({ kind: 'link', link, name: firstNameOf(person), purpose: 'invite' });
+                  reload();
+                  setDialog({
+                    kind: 'link',
+                    link,
+                    name: firstNameOf(person),
+                    purpose: 'invite',
+                    replaced: true,
+                  });
+                }}
+                onReset={() => {
+                  setDialog({ kind: 'reset', person });
                 }}
               />
             ))}
@@ -134,18 +172,76 @@ export function PeopleSettings() {
             takenPatientIds={data.people.flatMap((p) => (p.patientId ? [p.patientId] : []))}
             policies={data.policies}
             onCancel={close}
-            onInvited={(link, name) => {
+            onInvited={(outcome) => {
               reload();
-              setDialog({ kind: 'link', link, name, purpose: 'invite' });
+              setDialog(
+                outcome.result.kind === 'link'
+                  ? {
+                      kind: 'link',
+                      link: outcome.result.link,
+                      name: outcome.firstName,
+                      purpose: 'invite',
+                      outcome,
+                    }
+                  : { kind: outcome.result.kind, outcome },
+              );
             }}
           />
         )}
         {dialog?.kind === 'link' && (
-          <InviteLinkPanel
-            link={dialog.link}
-            name={dialog.name}
-            purpose={dialog.purpose}
-            onDone={close}
+          <Stack>
+            {dialog.outcome && <OtherHouseholdsNote outcome={dialog.outcome} />}
+            <InviteLinkPanel
+              link={dialog.link}
+              name={dialog.name}
+              purpose={dialog.purpose}
+              replaced={dialog.replaced}
+              onDone={close}
+            />
+          </Stack>
+        )}
+        {dialog?.kind === 'existing' && (
+          <Stack>
+            <Text>
+              {dialog.outcome.firstName} already has a Boshi Health login on this server, so there’s
+              no new link to send. They can sign in with their existing password and they’ll find{' '}
+              {medplum.getProject()?.name ?? 'this household'} there.
+            </Text>
+            <OtherHouseholdsNote outcome={dialog.outcome} />
+            <Group justify="flex-end">
+              <Button onClick={close}>Done</Button>
+            </Group>
+          </Stack>
+        )}
+        {dialog?.kind === 'pending-elsewhere' && (
+          <Stack>
+            <Text>
+              {dialog.outcome.firstName} was already invited to another household and hasn’t chosen
+              a password yet. The link from that invite works for{' '}
+              {medplum.getProject()?.name ?? 'this household'} too.
+            </Text>
+            <OtherHouseholdsNote outcome={dialog.outcome} />
+            <Text size="sm" c="dimmed">
+              If they’ve lost it, an admin of the household that invited them can send a new one.
+            </Text>
+            <Group justify="flex-end">
+              <Button onClick={close}>Done</Button>
+            </Group>
+          </Stack>
+        )}
+        {dialog?.kind === 'reset' && (
+          <ConfirmReset
+            person={dialog.person}
+            onCancel={close}
+            onLink={(link) => {
+              setDialog({
+                kind: 'link',
+                link,
+                name: firstNameOf(dialog.person),
+                purpose: 'reset',
+                replaced: true,
+              });
+            }}
           />
         )}
         {data && dialog?.kind === 'manage' && (
@@ -157,12 +253,17 @@ export function PeopleSettings() {
               close();
             }}
             onLink={(link) => {
+              reload();
               setDialog({
                 kind: 'link',
                 link,
                 name: firstNameOf(dialog.person),
-                purpose: dialog.person.pending ? 'invite' : 'reset',
+                purpose: 'invite',
+                replaced: true,
               });
+            }}
+            onReset={() => {
+              setDialog({ kind: 'reset', person: dialog.person });
             }}
             onRemove={() => {
               setDialog({ kind: 'remove', person: dialog.person });
@@ -191,6 +292,11 @@ function dialogTitle(dialog: Dialog | undefined): string {
       return 'Invite someone';
     case 'link':
       return `Send ${dialog.name} this link`;
+    case 'existing':
+    case 'pending-elsewhere':
+      return `${dialog.outcome.firstName} is in`;
+    case 'reset':
+      return `Reset ${firstNameOf(dialog.person)}’s password?`;
     case 'manage':
       return dialog.person.name;
     case 'remove':
@@ -200,24 +306,46 @@ function dialogTitle(dialog: Dialog | undefined): string {
   }
 }
 
+/** Says which other households the person was added to, and where that didn't work. */
+function OtherHouseholdsNote({ outcome }: { outcome: InviteOutcome }) {
+  const { alsoAdded, notAdded, firstName } = outcome;
+  if (alsoAdded.length === 0 && notAdded.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {alsoAdded.length > 0 && (
+        <Text size="sm">
+          {firstName} also joined {alsoAdded.join(', ')}.
+        </Text>
+      )}
+      {notAdded.length > 0 && (
+        <Alert color="yellow">
+          {firstName} couldn’t be added to {notAdded.join(', ')}. Open it with Switch household and
+          invite them there.
+        </Alert>
+      )}
+    </>
+  );
+}
+
 /** Whether there is anything an admin can change for this person. */
 function canManage(person: Person, people: readonly Person[]): boolean {
   return (
     !whyCannotRemove(person, people) ||
     !whyCannotChangeAdmin(person, people) ||
-    person.householdLogin ||
+    person.canSendLink ||
     !person.admin
   );
 }
 
 /** Runs an action that ends in a link, showing failures as a notification. */
-function useLinkAction(person: Person, onLink: (link: InviteLink) => void) {
-  const medplum = useMedplum();
+function useLinkAction(make: () => Promise<InviteLink>, onLink: (link: InviteLink) => void) {
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
     try {
-      onLink(await getPasswordLink(medplum, person.membership, person.email));
+      onLink(await make());
     } catch (err) {
       notifications.show({
         color: 'red',
@@ -236,15 +364,21 @@ interface PersonCardProps {
   canManage: boolean;
   onManage: () => void;
   onLink: (link: InviteLink) => void;
+  onReset: () => void;
 }
 
-function PersonCard({ person, patients, canManage, onManage, onLink }: PersonCardProps) {
-  const link = useLinkAction(person, onLink);
+function PersonCard({ person, patients, canManage, onManage, onLink, onReset }: PersonCardProps) {
+  const medplum = useMedplum();
+  const resend = useLinkAction(() => resendInvite(medplum, person), onLink);
+  const invite = describeInvite(person);
+  const expired = !!person.invite?.expired;
+  const canResend = person.pending && person.canSendLink;
+  const canReset = !person.pending && person.canSendLink && !person.isYou;
   return (
     <Card withBorder>
       <Stack gap="xs">
         <Group wrap="nowrap" align="flex-start">
-          <Avatar color="grape" radius="xl">
+          <Avatar color="plum" radius="xl">
             {person.name.charAt(0)}
           </Avatar>
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -267,17 +401,32 @@ function PersonCard({ person, patients, canManage, onManage, onLink }: PersonCar
         <Group gap="xs">
           {person.admin && <Badge variant="light">Admin</Badge>}
           {person.pending && (
-            <Badge variant="light" color="yellow">
-              Hasn’t joined yet
+            <Badge variant="light" color={expired ? 'red' : 'yellow'}>
+              {invite ?? 'Hasn’t joined yet'}
             </Badge>
           )}
           <Text size="sm">{describeSharing(person, patients)}</Text>
         </Group>
-        {(person.pending || canManage) && (
+        {person.alsoIn.length > 0 && (
+          <Text size="sm" c="dimmed">
+            Also in {householdNames(person.alsoIn)}, as the same person.
+          </Text>
+        )}
+        {(canResend || canReset || canManage) && (
           <Group gap="xs">
-            {person.pending && (
-              <Button size="xs" loading={link.busy} onClick={() => void link.run()}>
-                Get invite link
+            {canResend && (
+              <Button
+                size="xs"
+                variant={expired ? 'filled' : 'light'}
+                loading={resend.busy}
+                onClick={() => void resend.run()}
+              >
+                Send a new invite
+              </Button>
+            )}
+            {canReset && (
+              <Button size="xs" variant="default" onClick={onReset}>
+                Reset password
               </Button>
             )}
             {canManage && (
@@ -297,16 +446,17 @@ interface ManagePersonProps {
   data: PeopleData;
   onSaved: () => void;
   onLink: (link: InviteLink) => void;
+  onReset: () => void;
   onRemove: () => void;
 }
 
-function ManagePerson({ person, data, onSaved, onLink, onRemove }: ManagePersonProps) {
+function ManagePerson({ person, data, onSaved, onLink, onReset, onRemove }: ManagePersonProps) {
   const medplum = useMedplum();
   const firstName = firstNameOf(person);
   const [admin, setAdmin] = useState(person.admin);
   const [sharing, setSharing] = useState<Sharing>(person.sharing ?? { kind: 'everyone' });
   const [saving, setSaving] = useState(false);
-  const link = useLinkAction(person, onLink);
+  const resend = useLinkAction(() => resendInvite(medplum, person), onLink);
   const adminLocked = whyCannotChangeAdmin(person, data.people);
   const removeLocked = whyCannotRemove(person, data.people);
   const changed =
@@ -367,19 +517,15 @@ function ManagePerson({ person, data, onSaved, onLink, onRemove }: ManagePersonP
         </Button>
       </Group>
 
-      {person.householdLogin && (
+      {!person.isYou && (
         <>
           <Divider />
-          <Text size="sm">
-            {person.pending
-              ? `${firstName} hasn’t chosen a password yet. Get the invite link to send it again.`
-              : `If ${firstName} forgot their password, make a link for choosing a new one. It works for 1 hour.`}
-          </Text>
-          <Group>
-            <Button variant="light" loading={link.busy} onClick={() => void link.run()}>
-              {person.pending ? 'Get invite link' : 'Make a new-password link'}
-            </Button>
-          </Group>
+          <PasswordSection
+            person={person}
+            loginsKnown={!data.loginsError}
+            resend={resend}
+            onReset={onReset}
+          />
         </>
       )}
 
@@ -394,6 +540,94 @@ function ManagePerson({ person, data, onSaved, onLink, onRemove }: ManagePersonP
           </Button>
         </Group>
       </Stack>
+    </Stack>
+  );
+}
+
+/** Invite and password links for one person, as far as this admin may make them. */
+function PasswordSection({
+  person,
+  loginsKnown,
+  resend,
+  onReset,
+}: {
+  person: Person;
+  loginsKnown: boolean;
+  resend: { busy: boolean; run: () => Promise<void> };
+  onReset: () => void;
+}) {
+  const firstName = firstNameOf(person);
+  if (!loginsKnown) {
+    return (
+      <Text size="sm" c="dimmed">
+        Invite and password links can’t be made right now.
+      </Text>
+    );
+  }
+  if (!person.canSendLink) {
+    return (
+      <Text size="sm" c="dimmed">
+        {firstName}’s login is also used in a household you don’t manage, so only an admin there can
+        send {firstName} an invite or password link.
+      </Text>
+    );
+  }
+  if (person.pending) {
+    return (
+      <Stack gap="xs">
+        <Text size="sm">
+          {firstName} hasn’t chosen a password yet.{' '}
+          {describeInvite(person) === 'Invite expired'
+            ? 'Their invite has expired.'
+            : 'If they lost the link, send a new one.'}{' '}
+          The old link stops working.
+        </Text>
+        <Group>
+          <Button variant="light" loading={resend.busy} onClick={() => void resend.run()}>
+            Send a new invite
+          </Button>
+        </Group>
+      </Stack>
+    );
+  }
+  return (
+    <Stack gap="xs">
+      <Text size="sm">
+        If {firstName} forgot their password, send them a link to choose a new one.
+      </Text>
+      <Group>
+        <Button variant="light" onClick={onReset}>
+          Reset password
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+interface ConfirmResetProps {
+  person: Person;
+  onCancel: () => void;
+  onLink: (link: InviteLink) => void;
+}
+
+function ConfirmReset({ person, onCancel, onLink }: ConfirmResetProps) {
+  const medplum = useMedplum();
+  const firstName = firstNameOf(person);
+  const reset = useLinkAction(() => resetPassword(medplum, person), onLink);
+  return (
+    <Stack>
+      <Text>
+        You’ll get a link to send {firstName}. It works once, for 24 hours. {firstName}’s current
+        password keeps working until they use it; then they’re signed out on their other devices.
+      </Text>
+      <Group justify="flex-end">
+        <Button variant="default" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button loading={reset.busy} onClick={() => void reset.run()}>
+          Make reset link
+        </Button>
+      </Group>
     </Stack>
   );
 }

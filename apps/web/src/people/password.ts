@@ -22,6 +22,10 @@ export function passwordProblem(password: string, confirmation: string): string 
   return undefined;
 }
 
+/** What to do about a link that no longer works. */
+export const ASK_FOR_NEW_LINK =
+  'Ask your household admin for a new link (they can send one from Settings, People).';
+
 export interface SetPasswordProblem {
   message: string;
   /** The link itself no longer works, so trying another password won't help. */
@@ -33,21 +37,16 @@ export function friendlySetPasswordError(err: unknown): SetPasswordProblem {
   const text = normalizeErrorString(err);
   if (/already used/i.test(text)) {
     return {
-      message: 'This link has already been used. If you chose a password with it, sign in instead.',
+      message: `This link has already been used. If you chose a password with it, sign in. ${ASK_FOR_NEW_LINK}`,
       linkDead: true,
     };
   }
   if (/expired/i.test(text)) {
-    return {
-      message:
-        'This link has expired. Ask the person who invited you to make a new one (in Settings, People).',
-      linkDead: true,
-    };
+    return { message: `This link has expired. ${ASK_FOR_NEW_LINK}`, linkDead: true };
   }
-  if (/incorrect secret|invalid request id|missing secret/i.test(text)) {
+  if (/incorrect secret|invalid request id|missing secret|invalid request type/i.test(text)) {
     return {
-      message:
-        "This link doesn't work. Check that the whole link was copied, or ask for a new one.",
+      message: `This link doesn't work. Check that the whole link was copied. ${ASK_FOR_NEW_LINK}`,
       linkDead: true,
     };
   }

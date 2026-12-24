@@ -1,13 +1,10 @@
-import { getDisplayString, normalizeErrorString, type MedplumClient } from '@medplum/core';
-import type {
-  Patient,
-  Project,
-  ProjectMembership,
-  User,
-  UserSecurityRequest,
-} from '@medplum/fhirtypes';
+import { getDisplayString, type MedplumClient } from '@medplum/core';
+import type { Patient, Project, ProjectMembership, User } from '@medplum/fhirtypes';
 import { buildMemberPatient, memberDisplayName } from '../household.ts';
-import { HOUSEHOLD_PARAM } from './household-memory.ts';
+import { updateRememberedHousehold } from '../households/households.ts';
+import { loadMyHouseholds } from '../households/linked.ts';
+import { linkMembershipToPatient } from '../setup.ts';
+import { callAccounts, type InviteLink, type LoginStatus } from './accounts-api.ts';
 import {
   applySharing,
   buildMembershipAccess,
@@ -17,6 +14,8 @@ import {
   type SharingPolicies,
 } from './sharing.ts';
 
+export type { InviteLink } from './accounts-api.ts';
+
 /** Someone who can sign in to the household. */
 export interface Person {
   membership: ProjectMembership;
@@ -25,15 +24,22 @@ export interface Person {
   admin: boolean;
   /** Invited, but has not chosen a password yet. */
   pending: boolean;
+  /** While pending: when their invite link stops working, and whether it already has. */
+  invite?: { expiresAt?: string; expired: boolean };
+  /**
+   * Whether this admin can send them a new invite or a new-password link. Not when their login is
+   * also in a household this admin doesn't run, or when the accounts service can't be reached.
+   */
+  canSendLink: boolean;
   isYou: boolean;
   /** The installer, who owns the household; Medplum never lets them be removed. */
   isOwner: boolean;
-  /** Their login belongs to this household, so an admin can make them a password link. */
-  householdLogin: boolean;
   /** The family member this login belongs to, if any. */
   patientId?: string;
   /** What they can see; undefined if set up outside Boshi. */
   sharing?: Sharing;
+  /** Other households their login is in (the same person there), by name. */
+  alsoIn: string[];
 }
 
 const PROFILE_TYPES = ['Patient/', 'Practitioner/', 'RelatedPerson/'];
@@ -44,6 +50,8 @@ export function buildPeople(input: {
   users: readonly User[];
   patients: readonly Patient[];
   project: Project;
+  /** Login status from the accounts service; without it nobody shows as pending. */
+  logins?: readonly LoginStatus[];
   myMembershipId?: string;
   /** The signed-in person's name, used when their membership has none. */
   myName?: string;
@@ -51,6 +59,7 @@ export function buildPeople(input: {
 }): Person[] {
   const users = new Map(input.users.map((u) => [`User/${u.id ?? ''}`, u]));
   const patients = new Map(input.patients.map((p) => [`Patient/${p.id ?? ''}`, p]));
+  const logins = new Map((input.logins ?? []).map((l) => [l.membershipId, l]));
   return input.memberships
     .filter((m) => PROFILE_TYPES.some((t) => m.profile.reference?.startsWith(t)))
     .map((membership): Person => {
@@ -60,6 +69,8 @@ export function buildPeople(input: {
       const patient = patients.get(profileRef);
       const email = user?.email ?? membership.user.display;
       const isYou = !!input.myMembershipId && membership.id === input.myMembershipId;
+      const login = logins.get(membership.id ?? '');
+      const pending = !!login && !login.joined;
       return {
         membership,
         name: patient
@@ -70,10 +81,12 @@ export function buildPeople(input: {
             'Unnamed person'),
         ...(email ? { email } : {}),
         admin: !!membership.admin,
-        pending: !!user && user.emailVerified !== true,
+        pending,
+        ...(pending && login.invite ? { invite: login.invite } : {}),
+        canSendLink: !!login?.canSendLink,
+        alsoIn: login?.alsoIn ?? [],
         isYou,
         isOwner: !!userRef && input.project.owner?.reference === userRef,
-        householdLogin: !!user,
         ...(profileRef.startsWith('Patient/')
           ? { patientId: profileRef.slice('Patient/'.length) }
           : {}),
@@ -113,6 +126,22 @@ export function describeSharing(person: Person, patients: readonly Patient[]): s
   return `Sees ${names.length > 0 ? `${names.join(', ')} and ${last}` : last}`;
 }
 
+/** "Invite expires Dec 31", "Invite expired", or undefined when there is nothing to say. */
+export function describeInvite(person: Person): string | undefined {
+  if (!person.pending || !person.invite) {
+    return undefined;
+  }
+  if (person.invite.expired || !person.invite.expiresAt) {
+    return 'Invite expired';
+  }
+  return `Invite expires ${formatDay(person.invite.expiresAt)}`;
+}
+
+/** "Dec 31". */
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 /** Why this person's access can't be removed, or undefined if it can. */
 export function whyCannotRemove(person: Person, people: readonly Person[]): string | undefined {
   if (person.isYou) {
@@ -149,19 +178,26 @@ export interface PeopleData {
   /** Everyone in the family, sorted by name. */
   patients: Patient[];
   policies: SharingPolicies;
+  /** Set when the accounts service couldn't say who has joined (links can't be made either). */
+  loginsError?: string;
 }
 
 /** Loads everyone who can sign in. Needs a household admin. */
 export async function loadPeople(medplum: MedplumClient): Promise<PeopleData> {
   const projectId = requireProjectId(medplum);
   const options = { cache: 'no-cache' } as const;
-  const [memberships, users, patients, project, policies] = await Promise.all([
+  let loginsError: string | undefined;
+  const [memberships, users, patients, project, policies, logins] = await Promise.all([
     medplum.searchResources('ProjectMembership', { _count: '200' }, options),
     // Only logins that belong to this household are readable; others show their membership's details.
     medplum.searchResources('User', { _count: '200' }, options),
     medplum.searchResources('Patient', { _count: '200' }, options),
     medplum.readResource('Project', projectId),
     loadSharingPolicies(medplum, projectId),
+    loadLogins(medplum).catch((err: unknown) => {
+      loginsError = err instanceof Error ? err.message : 'Couldn’t check who has joined.';
+      return undefined;
+    }),
   ]);
   const sortedPatients = [...patients].sort((a, b) =>
     memberDisplayName(a).localeCompare(memberDisplayName(b)),
@@ -176,12 +212,20 @@ export async function loadPeople(medplum: MedplumClient): Promise<PeopleData> {
       patients,
       project,
       policies,
+      ...(logins ? { logins } : {}),
       ...(myMembershipId ? { myMembershipId } : {}),
       ...(myName ? { myName } : {}),
     }),
     patients: sortedPatients,
     policies,
+    ...(loginsError ? { loginsError } : {}),
   };
+}
+
+/** Who has joined, and invite expiry, from the accounts service. */
+export async function loadLogins(medplum: MedplumClient): Promise<LoginStatus[]> {
+  const result = await callAccounts<{ logins: LoginStatus[] }>(medplum, 'GET', '/memberships');
+  return result.logins;
 }
 
 export interface InviteInput {
@@ -211,28 +255,35 @@ export function validateInvite(input: InviteInput): string | undefined {
   return undefined;
 }
 
-export interface InviteLink {
-  url: string;
-  /** When the link stops working (ISO date-time). */
-  expiresAt?: string;
-}
+/**
+ * How an invite went (from the accounts service):
+ * - `link`: send them this link (it works once, for 7 days);
+ * - `existing`: their email already has a password on this server, so they just sign in;
+ * - `pending-elsewhere`: another household invited them and they haven't joined yet: the link
+ *   they got from there works here too.
+ */
+export type InviteResult =
+  | { kind: 'link'; membershipId: string; link: InviteLink }
+  | { kind: 'existing'; membershipId: string }
+  | { kind: 'pending-elsewhere'; membershipId: string };
 
 /**
- * Invites a parent: adds them as a family member if they are new, then asks Medplum for a login
- * whose profile is their own Patient. Medplum would email a link, but Boshi servers usually have
- * no email set up, so it is told not to; the app shows the link for the inviter to send instead.
+ * Invites a parent: adds them as a family member if they are new, then asks the accounts service
+ * for a login whose profile is their own Patient.
+ *
+ * Logins belong to the server (`scope: 'server'`), so the same person can join other households
+ * and sign in from any device. A household admin can't read the set-password link Medplum makes
+ * for such a login, so the accounts service (which has the server's admin rights, and checks that
+ * the caller is an admin of this household) makes the invite and returns Medplum's own one-time
+ * link, which works for 7 days. Nothing is emailed: Boshi servers usually have no email set up.
  */
 export async function invitePerson(
   medplum: MedplumClient,
   input: InviteInput,
   policies: SharingPolicies,
-  origin: string = window.location.origin,
-): Promise<{ membership: ProjectMembership; link: InviteLink }> {
-  const projectId = requireProjectId(medplum);
+): Promise<InviteResult> {
   const firstName = input.firstName.trim();
   const lastName = input.lastName.trim();
-  const email = input.email.trim().toLowerCase();
-
   let patientId: string;
   if (input.member.kind === 'existing') {
     patientId = input.member.patientId;
@@ -242,118 +293,125 @@ export async function invitePerson(
     );
     patientId = patient.id;
   }
-
-  let result: unknown;
-  try {
-    result = await medplum.invite(projectId, {
-      resourceType: 'Patient',
-      firstName,
-      lastName,
-      email,
-      sendEmail: false,
-      membership: {
-        profile: { reference: `Patient/${patientId}` },
-        admin: input.admin,
-        access: buildMembershipAccess(input.sharing, input.admin, policies, patientId),
-      },
-    });
-  } catch (err) {
-    throw new Error(friendlyInviteError(err), { cause: err });
-  }
-  if ((result as { resourceType?: string } | undefined)?.resourceType !== 'ProjectMembership') {
-    throw new Error('The invite did not go through. Please try again.');
-  }
-  const membership = result as ProjectMembership;
-  const link = await getPasswordLink(medplum, membership, email, origin);
-  return { membership, link };
+  return sendInvite(medplum, {
+    firstName,
+    lastName,
+    email: input.email.trim().toLowerCase(),
+    patientId,
+    admin: input.admin,
+    access: buildMembershipAccess(input.sharing, input.admin, policies, patientId),
+  });
 }
 
-function friendlyInviteError(err: unknown): string {
-  const message = normalizeErrorString(err);
-  if (/already a member/i.test(message)) {
-    return 'Someone with this email can already sign in to this household.';
-  }
-  if (/email/i.test(message) && /invalid|required/i.test(message)) {
-    return 'Check the email address.';
-  }
-  return `The invite did not go through: ${message}`;
+function sendInvite(
+  medplum: MedplumClient,
+  body: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    patientId: string;
+    admin: boolean;
+    access: ReturnType<typeof buildMembershipAccess>;
+  },
+): Promise<InviteResult> {
+  return callAccounts<InviteResult>(medplum, 'POST', '/invites', body);
+}
+
+/** Someone being added to another household the inviter is an admin of. */
+export interface OtherHouseholdInvite {
+  householdName: string;
+  /** A client signed in to that household (see clientForHousehold). */
+  client: MedplumClient;
 }
 
 /**
- * A link where this person can choose a password: the unused invite link if there is one,
- * otherwise a new one-time link (Medplum's admin "reset password", which works for 1 hour).
- * Only for logins that belong to the household; admins can read those links' secrets.
+ * Adds the person to another household too, as a new family member there (each household keeps
+ * its own records). They get the same admin choice; if they are not an admin, they see everyone
+ * there when they see everyone here, otherwise only themselves until that household's admin
+ * shares more. Their login already exists by now, so the link from the first invite covers both.
  */
-export async function getPasswordLink(
-  medplum: MedplumClient,
-  membership: ProjectMembership,
-  email: string | undefined,
-  origin: string = window.location.origin,
-): Promise<InviteLink> {
+export async function inviteToOtherHousehold(
+  other: OtherHouseholdInvite,
+  input: InviteInput,
+  birthDate: string,
+): Promise<InviteResult> {
+  const medplum = other.client;
   const projectId = requireProjectId(medplum);
-  const userRef = membership.user.reference;
-  if (!userRef) {
-    throw new Error('This person has no login.');
-  }
-  const search = async () =>
-    pickUsableRequest(
-      await medplum.searchResources(
-        'UserSecurityRequest',
-        { user: userRef, _count: '50' },
-        { cache: 'no-cache' },
-      ),
-    );
-  let request = await search();
-  if (!request) {
-    // Medplum would also email this link if email were set up; without it, nothing is sent.
-    await medplum.post(
-      `admin/projects/${projectId}/members/${membership.id ?? ''}/resetpassword`,
-      {},
-    );
-    request = await search();
-  }
-  if (!request?.id || !request.secret) {
-    throw new Error("Couldn't make a link. Please try again.");
-  }
-  return {
-    url: buildPasswordUrl(origin, request.id, request.secret, projectId, email),
-    ...(request.expiresAt ? { expiresAt: request.expiresAt } : {}),
-  };
-}
-
-/** The newest link that still works (not used, not expired, not an email check). */
-export function pickUsableRequest(
-  requests: readonly UserSecurityRequest[],
-  now: Date = new Date(),
-): UserSecurityRequest | undefined {
-  return [...requests]
-    .filter(
-      (r) =>
-        !r.used &&
-        r.type !== 'verify-email' &&
-        !!r.expiresAt &&
-        new Date(r.expiresAt).getTime() > now.getTime() + 60_000,
-    )
-    .sort((a, b) => (b.meta?.lastUpdated ?? '').localeCompare(a.meta?.lastUpdated ?? ''))[0];
-}
-
-/** Our set-password page, plus the household (so a household login can sign in) and their email. */
-export function buildPasswordUrl(
-  origin: string,
-  id: string,
-  secret: string,
-  projectId: string,
-  email?: string,
-): string {
-  const url = new URL(
-    `/setpassword/${encodeURIComponent(id)}/${encodeURIComponent(secret)}`,
-    origin,
+  const firstName = input.firstName.trim();
+  const lastName = input.lastName.trim();
+  const policies = await loadSharingPolicies(medplum, projectId);
+  const patient = await medplum.createResource(
+    buildMemberPatient({ firstName, lastName, birthDate }),
   );
-  url.searchParams.set(HOUSEHOLD_PARAM, projectId);
-  if (email) {
-    url.searchParams.set('email', email);
+  const sharing: Sharing =
+    input.sharing.kind === 'everyone' ? input.sharing : { kind: 'some', patientIds: [] };
+  return sendInvite(medplum, {
+    firstName,
+    lastName,
+    email: input.email.trim().toLowerCase(),
+    patientId: patient.id,
+    admin: input.admin,
+    access: buildMembershipAccess(sharing, input.admin, policies, patient.id),
+  });
+}
+
+/** A new 7-day invite link for someone who hasn't joined yet; earlier links stop working. */
+export async function resendInvite(medplum: MedplumClient, person: Person): Promise<InviteLink> {
+  const result = await callAccounts<{ link: InviteLink }>(
+    medplum,
+    'POST',
+    `/memberships/${encodeURIComponent(person.membership.id ?? '')}/invite`,
+  );
+  return result.link;
+}
+
+/**
+ * A one-time link for choosing a new password, for 24 hours; earlier links stop working. Their
+ * current password keeps working until the link is used.
+ */
+export async function resetPassword(medplum: MedplumClient, person: Person): Promise<InviteLink> {
+  const result = await callAccounts<{ link: InviteLink }>(
+    medplum,
+    'POST',
+    `/memberships/${encodeURIComponent(person.membership.id ?? '')}/password-reset`,
+  );
+  return result.link;
+}
+
+/**
+ * Whether the signed-in person is not linked to a family member yet: households set up before the
+ * installer became the first member left them with a separate Practitioner profile.
+ */
+export function needsThisIsMe(medplum: MedplumClient): boolean {
+  return medplum.getProfile()?.resourceType === 'Practitioner';
+}
+
+/**
+ * "This is me": makes the signed-in person's membership use this family member as its profile,
+ * like setup does for a new household, then refreshes the session so the app shows them as that
+ * member. Needs a household admin (Medplum lets admins change memberships in their household).
+ */
+export async function linkMeToMember(medplum: MedplumClient, patient: Patient): Promise<void> {
+  const membershipId = medplum.getProjectMembership()?.id;
+  if (!membershipId) {
+    throw new Error('Not signed in to a household.');
   }
-  return url.toString();
+  const membership = await medplum.readResource('ProjectMembership', membershipId, {
+    cache: 'no-cache',
+  });
+  await linkMembershipToPatient(medplum, membership, patient);
+  // Save the login under its new profile, which also re-reads the session.
+  const login = medplum.getActiveLogin();
+  if (login) {
+    await medplum.setActiveLogin({
+      ...login,
+      profile: { reference: `Patient/${patient.id ?? ''}` },
+    });
+  }
+  updateRememberedHousehold(medplum);
+  // Now that the login has a family member here, link it to them in their other households.
+  // Best effort: the accounts service links them again whenever it is next asked.
+  await loadMyHouseholds(medplum).catch(() => undefined);
 }
 
 /** Removes someone's access. Medplum also deletes a login that belonged only to this household. */

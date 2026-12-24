@@ -211,3 +211,282 @@ export const CLINICAL_NOTE_CATEGORY = {
   code: 'clinical-note',
   display: 'Clinical Note',
 } as const;
+
+// --- Summary and forms ---
+
+/**
+ * Codes for the Summary's manual-entry forms, beyond the PRD's first list (FormCodes). Each is the
+ * `code` of its Questionnaire in the form code system.
+ */
+export const SummaryFormCodes = ['allergy', 'condition', 'procedure', 'blood-type'] as const;
+export type SummaryFormCode = (typeof SummaryFormCodes)[number];
+
+/** Canonical URL of any manual-entry form's Questionnaire, including the Summary's forms. */
+export function formQuestionnaireUrl(form: FormCode | SummaryFormCode): string {
+  return `${BOSHI_FHIR_BASE}/Questionnaire/${form}`;
+}
+
+/** LOINC 882-1, the observation code for a blood type (checked against the NLM LOINC table, 2026-12-23). */
+export const BLOOD_TYPE_CODE = {
+  system: CodeSystems.loinc,
+  code: '882-1',
+  display: 'ABO and Rh group [Type] in Blood',
+} as const;
+
+export interface BloodType {
+  /** Shown to parents, e.g. "O+". */
+  readonly label: string;
+  /** SNOMED CT finding, the coding US Core recommends for coded results. */
+  readonly snomed: string;
+  readonly snomedDisplay: string;
+  /** LOINC answer (answer list LL2972-9, preferred for 882-1). */
+  readonly loinc: string;
+  readonly loincDisplay: string;
+}
+
+/**
+ * The eight ABO and Rh(D) blood types. SNOMED CT displays checked on tx.fhir.org and LOINC answers
+ * on the NLM LOINC table, 2026-12-23.
+ */
+export const BloodTypes = [
+  {
+    label: 'A+',
+    snomed: '278149003',
+    snomedDisplay: 'Blood group A Rh(D) positive',
+    loinc: 'LA21325-8',
+    loincDisplay: 'A Pos',
+  },
+  {
+    label: 'A−',
+    snomed: '278152006',
+    snomedDisplay: 'Blood group A Rh(D) negative',
+    loinc: 'LA21326-6',
+    loincDisplay: 'A Neg',
+  },
+  {
+    label: 'B+',
+    snomed: '278150003',
+    snomedDisplay: 'Blood group B Rh(D) positive',
+    loinc: 'LA21327-4',
+    loincDisplay: 'B Pos',
+  },
+  {
+    label: 'B−',
+    snomed: '278153001',
+    snomedDisplay: 'Blood group B Rh(D) negative',
+    loinc: 'LA21328-2',
+    loincDisplay: 'B Neg',
+  },
+  {
+    label: 'AB+',
+    snomed: '278151004',
+    snomedDisplay: 'Blood group AB Rh(D) positive',
+    loinc: 'LA21323-3',
+    loincDisplay: 'AB Pos',
+  },
+  {
+    label: 'AB−',
+    snomed: '278154007',
+    snomedDisplay: 'Blood group AB Rh(D) negative',
+    loinc: 'LA21324-1',
+    loincDisplay: 'AB Neg',
+  },
+  {
+    label: 'O+',
+    snomed: '278147001',
+    snomedDisplay: 'Blood group O Rh(D) positive',
+    loinc: 'LA21321-7',
+    loincDisplay: 'O Pos',
+  },
+  {
+    label: 'O−',
+    snomed: '278148006',
+    snomedDisplay: 'Blood group O Rh(D) negative',
+    loinc: 'LA21322-5',
+    loincDisplay: 'O Neg',
+  },
+] as const satisfies readonly BloodType[];
+
+export const SNOMED_SYSTEM = 'http://snomed.info/sct';
+export const CVX_SYSTEM = 'http://hl7.org/fhir/sid/cvx';
+
+export interface CommonVaccine {
+  /** Shown to parents and offered as a suggestion. */
+  readonly label: string;
+  /** CVX code; "unspecified formulation" codes, meant for doses copied from a vaccination card. */
+  readonly cvx: string;
+  /** The CVX short description. */
+  readonly cvxDisplay: string;
+}
+
+/** Vaccines offered as suggestions on the vaccine form. CVX codes checked on tx.fhir.org, 2026-12-23. */
+export const CommonVaccines = [
+  { label: 'Flu (influenza)', cvx: '88', cvxDisplay: 'influenza, unspecified formulation' },
+  { label: 'COVID-19', cvx: '213', cvxDisplay: 'SARS-COV-2 (COVID-19) vaccine, UNSPECIFIED' },
+  { label: 'MMR (measles, mumps, rubella)', cvx: '03', cvxDisplay: 'MMR' },
+  { label: 'Chickenpox (varicella)', cvx: '21', cvxDisplay: 'varicella' },
+  {
+    label: 'DTaP (diphtheria, tetanus, whooping cough)',
+    cvx: '107',
+    cvxDisplay: 'DTaP, unspecified formulation',
+  },
+  { label: 'Tdap booster', cvx: '115', cvxDisplay: 'Tdap' },
+  {
+    label: 'Td (tetanus, diphtheria)',
+    cvx: '139',
+    cvxDisplay: 'Td(adult) unspecified formulation',
+  },
+  { label: 'Polio', cvx: '89', cvxDisplay: 'polio, unspecified formulation' },
+  { label: 'Hepatitis A', cvx: '85', cvxDisplay: 'Hep A, unspecified formulation' },
+  { label: 'Hepatitis B', cvx: '45', cvxDisplay: 'Hep B, unspecified formulation' },
+  { label: 'Hib', cvx: '17', cvxDisplay: 'Hib, unspecified formulation' },
+  { label: 'Pneumococcal', cvx: '109', cvxDisplay: 'pneumococcal, unspecified formulation' },
+  { label: 'Rotavirus', cvx: '122', cvxDisplay: 'rotavirus, unspecified formulation' },
+  { label: 'HPV', cvx: '137', cvxDisplay: 'HPV, unspecified formulation' },
+  {
+    label: 'Meningococcal (MenACWY)',
+    cvx: '147',
+    cvxDisplay: 'meningococcal MCV4, unspecified formulation',
+  },
+  { label: 'Shingles (zoster)', cvx: '188', cvxDisplay: 'zoster, unspecified formulation' },
+] as const satisfies readonly CommonVaccine[];
+
+// --- Documents and care team ---
+
+/** FHIR code system for the NUCC Health Care Provider Taxonomy (US Core provider specialties). */
+export const NUCC_TAXONOMY_SYSTEM = 'http://nucc.org/provider-taxonomy';
+
+export interface ProviderSpecialty {
+  readonly system: typeof NUCC_TAXONOMY_SYSTEM;
+  /** NUCC taxonomy code. */
+  readonly code: string;
+  /** NUCC display name. */
+  readonly display: string;
+  /** Plain label shown to parents. */
+  readonly label: string;
+}
+
+const nucc = (code: string, display: string, label: string): ProviderSpecialty => ({
+  system: NUCC_TAXONOMY_SYSTEM,
+  code,
+  display,
+  label,
+});
+
+/**
+ * Specialties offered when a parent adds a provider (`PractitionerRole.specialty`). Anything else
+ * they type is kept as text. Codes and display names checked against NUCC taxonomy 26.1, 2026-12-23.
+ */
+export const ProviderSpecialties: readonly ProviderSpecialty[] = [
+  nucc('208000000X', 'Pediatrics Physician', 'Pediatrics'),
+  nucc('207Q00000X', 'Family Medicine Physician', 'Family medicine'),
+  nucc('207R00000X', 'Internal Medicine Physician', 'Internal medicine'),
+  nucc('1223G0001X', 'General Practice Dentistry', 'Dentist'),
+  nucc('1223P0221X', 'Pediatric Dentistry', 'Pediatric dentist'),
+  nucc('1223X0400X', 'Orthodontics and Dentofacial Orthopedics Dentistry', 'Orthodontist'),
+  nucc('152W00000X', 'Optometrist', 'Optometry'),
+  nucc('207W00000X', 'Ophthalmology Physician', 'Ophthalmology'),
+  nucc('207N00000X', 'Dermatology Physician', 'Dermatology'),
+  nucc('207K00000X', 'Allergy & Immunology Physician', 'Allergy and immunology'),
+  nucc('207RC0000X', 'Cardiovascular Disease Physician', 'Cardiology'),
+  nucc('207V00000X', 'Obstetrics & Gynecology Physician', 'Obstetrics and gynecology'),
+  nucc('2084P0800X', 'Psychiatry Physician', 'Psychiatry'),
+  nucc('103TC0700X', 'Clinical Psychologist', 'Psychology'),
+  nucc('101YM0800X', 'Mental Health Counselor', 'Counseling'),
+  nucc('225100000X', 'Physical Therapist', 'Physical therapy'),
+  nucc('235Z00000X', 'Speech-Language Pathologist', 'Speech therapy'),
+  nucc('207X00000X', 'Orthopaedic Surgery Physician', 'Orthopedics'),
+  nucc('207Y00000X', 'Otolaryngology Physician', 'Ear, nose and throat'),
+];
+
+/**
+ * `CareTeam.participant.role` for a provider the family adds: SNOMED CT "Healthcare professional
+ * (occupation)", from the US Core CareTeam provider roles value set. The specialty itself lives
+ * on the shared PractitionerRole, so a care team never needs updating when it changes.
+ */
+export const CARE_TEAM_MEMBER_ROLE = {
+  system: 'http://snomed.info/sct',
+  code: '223366009',
+  display: 'Healthcare professional (occupation)',
+} as const;
+
+// --- Home and logs ---
+
+/** Code on the Tasks Home shows as reminders, so other Tasks (e.g. from a future plugin) stay out. */
+export const REMINDER_TASK_CODE = {
+  system: `${BOSHI_FHIR_BASE}/CodeSystem/task`,
+  code: 'reminder',
+  display: 'Reminder',
+} as const;
+
+/** Extension on a reminder Task saying how often it comes back: daily, weekly, monthly or yearly. */
+export const REMINDER_REPEATS_EXTENSION_URL = `${BOSHI_FHIR_BASE}/StructureDefinition/reminder-repeats`;
+
+/** FHIR Observation category for vital signs (required by the vital-signs profiles). */
+export const VITAL_SIGNS_CATEGORY = {
+  system: 'http://terminology.hl7.org/CodeSystem/observation-category',
+  code: 'vital-signs',
+  display: 'Vital Signs',
+} as const;
+
+/** UCUM, the unit system vital-sign quantities must use. */
+export const UCUM_SYSTEM = 'http://unitsofmeasure.org';
+
+/** LOINC codes for measurements logged by hand. Names checked against the NLM LOINC table. */
+export const MeasurementLoinc = {
+  bodyWeight: { system: CodeSystems.loinc, code: '29463-7', display: 'Body weight' },
+} as const;
+
+/** US Core 9 profile for body weight. */
+export const US_CORE_BODY_WEIGHT_PROFILE =
+  'http://hl7.org/fhir/us/core/StructureDefinition/us-core-body-weight';
+
+// --- Summary edits ---
+
+/**
+ * Extension on an AllergyIntolerance holding the date it ended (e.g. outgrown). FHIR R4 has no
+ * abatement element for allergies (only `allergyintolerance-resolutionAge`, an age, not a date), so
+ * Boshi keeps the date here and sets clinicalStatus to inactive.
+ */
+export const ALLERGY_END_DATE_EXTENSION_URL = `${BOSHI_FHIR_BASE}/StructureDefinition/allergy-end-date`;
+
+/**
+ * Tag the family puts on a record that came from a portal or an imported file to keep it off the
+ * summary. The record itself is left as its source sent it (the family can't edit those).
+ */
+export const HIDDEN_TAG = {
+  system: `${BOSHI_FHIR_BASE}/CodeSystem/visibility`,
+  code: 'hidden',
+  display: 'Hidden by the family',
+} as const;
+
+// ---------------------------------------------------------------------------------------------
+// Linked profiles
+
+/**
+ * Identifier system for one person across households. Someone with one login can be a family
+ * member in several households (each a separate Medplum Project with its own Patient); every one
+ * of those Patients carries the same value, a UUID Boshi makes, so Boshi treats them as one person.
+ * The login is what links them: the accounts service stamps the value, never a parent by hand.
+ */
+export const PERSON_ID_SYSTEM = `${BOSHI_FHIR_BASE}/person-id`;
+
+interface HasIdentifiers {
+  identifier?: { system?: string; value?: string }[] | undefined;
+}
+
+/** The Boshi person ID on a member record, if it has one. */
+export function personIdOf(resource: HasIdentifiers | undefined): string | undefined {
+  return resource?.identifier?.find((i) => i.system === PERSON_ID_SYSTEM && i.value)?.value;
+}
+
+/** The record's identifiers with this person ID in place of any other (others kept as they are). */
+export function withPersonId<T extends { system?: string; value?: string }>(
+  identifiers: readonly T[] | undefined,
+  personId: string,
+): (T | { system: string; value: string })[] {
+  return [
+    ...(identifiers ?? []).filter((i) => i.system !== PERSON_ID_SYSTEM),
+    { system: PERSON_ID_SYSTEM, value: personId },
+  ];
+}

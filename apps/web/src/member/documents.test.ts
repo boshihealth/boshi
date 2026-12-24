@@ -1,11 +1,21 @@
 import { sourceUri } from '@boshi/fhir-model';
 import { describe, expect, it } from 'vitest';
+import type { DocumentReference } from '@medplum/fhirtypes';
 import {
   buildDocumentReference,
+  canChangeDocument,
   checkUploadFile,
+  documentDetails,
+  documentTypesPresent,
   fileKind,
+  filterDocuments,
   formatFileSize,
   isCurrentDocument,
+  matchesSearch,
+  removedDocument,
+  resolveAuthor,
+  timelineEntry,
+  withDocumentDetails,
 } from './documents.ts';
 
 const NOW = '2026-12-23T10:00:00.000Z';
@@ -109,5 +119,151 @@ describe('files', () => {
     });
     expect(isCurrentDocument(doc('current'))).toBe(true);
     expect(isCurrentDocument(doc('superseded'))).toBe(false);
+  });
+});
+
+const doc = (
+  id: string,
+  description: string,
+  typeCode: string,
+  extra: Partial<DocumentReference> = {},
+): DocumentReference => ({
+  resourceType: 'DocumentReference',
+  id,
+  status: 'current',
+  description,
+  type: { coding: [{ system: 'http://loinc.org', code: typeCode }] },
+  date: '2026-01-01T10:00:00Z',
+  content: [{ attachment: { url: 'Binary/x', title: `${id}.pdf` } }],
+  ...extra,
+});
+
+const LAB = '11502-2';
+const VISIT = '11506-3';
+const labDoc = doc('lab', 'Metabolic panel', LAB, {
+  custodian: { display: 'Quest Diagnostics' },
+  context: { period: { start: '2026-12-01' } },
+});
+const visitDoc = doc('visit', 'Asthma action plan', VISIT, {
+  author: [{ reference: 'Practitioner/lin', display: 'Dr. Elena Lin' }],
+  context: { period: { start: '2026-10-12' } },
+});
+const docs = [
+  labDoc,
+  visitDoc,
+  doc('old', 'Asthma action plan (2025)', VISIT, { status: 'superseded' }),
+  doc('oops', 'Wrong child', LAB, { status: 'entered-in-error' }),
+];
+
+describe('buildDocumentReference author', () => {
+  it('records who it is from, linked when it is a household provider', () => {
+    const author = { reference: 'Practitioner/lin', display: 'Dr. Elena Lin' };
+    expect(buildDocumentReference({ ...base, author }).author).toEqual([author]);
+    expect(buildDocumentReference({ ...base, author: { display: '  ' } }).author).toBeUndefined();
+    expect(buildDocumentReference(base).author).toBeUndefined();
+  });
+});
+
+describe('Documents timeline', () => {
+  it('builds an entry with its type and who it is from', () => {
+    expect(timelineEntry(visitDoc)).toMatchObject({
+      id: 'visit',
+      title: 'Asthma action plan',
+      typeLabel: 'Visit note',
+      typeCode: VISIT,
+      date: '2026-10-12',
+      detail: 'Dr. Elena Lin',
+      replaced: false,
+    });
+    expect(timelineEntry(docs[2] ?? visitDoc).detail).toBe('Replaced by a newer version');
+  });
+
+  it('lists current documents newest first, older versions only when asked', () => {
+    const ids = (showOlder: boolean) =>
+      filterDocuments(docs, { query: '', showOlder }).map((e) => e.id);
+    expect(ids(false)).toEqual(['lab', 'visit']);
+    expect(ids(true)).toEqual(['lab', 'visit', 'old']);
+  });
+
+  it('searches title, type, doctor, clinic and file name, every word', () => {
+    const lab = labDoc;
+    const visit = visitDoc;
+    expect(matchesSearch(lab, 'quest')).toBe(true);
+    expect(matchesSearch(lab, 'lab report')).toBe(true);
+    expect(matchesSearch(visit, 'lin asthma')).toBe(true);
+    expect(matchesSearch(visit, 'lin quest')).toBe(false);
+    expect(matchesSearch(visit, 'visit.pdf')).toBe(true);
+    expect(matchesSearch(visit, '   ')).toBe(true);
+  });
+
+  it('filters by type and offers only the types present, in a steady order', () => {
+    expect(
+      filterDocuments(docs, { query: '', type: 'Visit note', showOlder: false }).map((e) => e.id),
+    ).toEqual(['visit']);
+    expect(documentTypesPresent(docs.filter(isCurrentDocument))).toEqual([
+      'Visit note',
+      'Lab report',
+    ]);
+  });
+});
+
+describe('editing and removing a document', () => {
+  const uploaded = (): DocumentReference => ({
+    ...buildDocumentReference({
+      ...base,
+      title: 'Allergy test',
+      date: '2026-11-20',
+      author: { reference: 'Organization/quest', display: 'Quest Diagnostics' },
+    }),
+    id: 'doc1',
+  });
+
+  it('lets the family change only what they added', () => {
+    expect(canChangeDocument(uploaded())).toBe(true);
+    expect(canChangeDocument({ ...uploaded(), meta: { source: sourceUri('epic', 'x.org') } })).toBe(
+      false,
+    );
+    expect(canChangeDocument({ ...uploaded(), meta: {} })).toBe(false);
+  });
+
+  it('reads the details back for the form, leaving a file-name title empty', () => {
+    expect(documentDetails(uploaded())).toEqual({
+      typeCode: '11502-2',
+      title: 'Allergy test',
+      date: '2026-11-20',
+      from: 'Quest Diagnostics',
+    });
+    const untitled = { ...uploaded(), description: 'scan.pdf' };
+    expect(documentDetails(untitled).title).toBe('');
+  });
+
+  it('changes the details but never the file', () => {
+    const doc = uploaded();
+    const edited = withDocumentDetails(
+      doc,
+      { typeCode: '11506-3', title: '', date: '', from: 'Dr. Elena Lin' },
+      [{ label: 'Dr. Elena Lin', reference: 'Practitioner/lin' }],
+    );
+    expect(edited.id).toBe('doc1');
+    expect(edited.content).toEqual(doc.content);
+    expect(edited.type?.coding?.[0]?.code).toBe('11506-3');
+    // An emptied title falls back to the file name.
+    expect(edited.description).toBe('scan.pdf');
+    expect(edited.context).toBeUndefined();
+    expect(edited.author).toEqual([{ reference: 'Practitioner/lin', display: 'Dr. Elena Lin' }]);
+    expect(edited.status).toBe('current');
+  });
+
+  it('keeps who it is from when the name is unchanged, and drops it when cleared', () => {
+    const current = { reference: 'Organization/quest', display: 'Quest Diagnostics' };
+    expect(resolveAuthor('quest diagnostics', [], current)).toBe(current);
+    expect(resolveAuthor('Dr. Kim', [], current)).toEqual({ display: 'Dr. Kim' });
+    expect(resolveAuthor('  ', [], current)).toBeUndefined();
+  });
+
+  it('removes by marking entered in error, keeping the record and file', () => {
+    const removed = removedDocument(uploaded());
+    expect(removed.status).toBe('entered-in-error');
+    expect(removed.content).toEqual(uploaded().content);
   });
 });

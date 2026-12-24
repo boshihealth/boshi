@@ -13,8 +13,8 @@ import { useMedplum } from '@medplum/react-hooks';
 import { useState, type SyntheticEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { signIn } from '../../auth.ts';
-import { HOUSEHOLD_PARAM, rememberHousehold } from '../../people/household-memory.ts';
 import {
+  ASK_FOR_NEW_LINK,
   friendlySetPasswordError,
   PASSWORD_RULES,
   passwordProblem,
@@ -22,23 +22,33 @@ import {
   type SetPasswordProblem,
 } from '../../people/password.ts';
 
+/** Invite links from before the accounts service: /setpassword/invite/start#code. */
+const OLD_INVITE_LINK_ID = 'invite';
+
 /**
- * Where an invited parent chooses a password, from the one-time link an admin sent them
- * (/setpassword/:id/:secret?household=...&email=...). Then it signs them in to the household.
- * The same page serves "forgot password" links an admin makes in Settings.
+ * Where someone chooses a password from a link their household admin sent (an invite, or a
+ * new-password link), then signs them in. The links are Medplum's own one-time links
+ * (/setpassword/:id/:secret?email=...), made by Boshi's accounts service; Medplum checks that the
+ * link is unused and not expired.
  */
 export function SetPasswordPage() {
   const medplum = useMedplum();
   const navigate = useNavigate();
   const { id = '', secret = '' } = useParams();
   const [searchParams] = useSearchParams();
-  const household = searchParams.get(HOUSEHOLD_PARAM) ?? undefined;
   const [email, setEmail] = useState(searchParams.get('email') ?? '');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<SetPasswordProblem>();
+  const [problem, setProblem] = useState<SetPasswordProblem | undefined>(() =>
+    id === OLD_INVITE_LINK_ID
+      ? {
+          message: `This invite link is from an older version of Boshi and no longer works. ${ASK_FOR_NEW_LINK}`,
+          linkDead: true,
+        }
+      : undefined,
+  );
   const [savedButNotSignedIn, setSavedButNotSignedIn] = useState(false);
 
   const formError = !email.trim()
@@ -60,9 +70,8 @@ export function SetPasswordPage() {
       setBusy(false);
       return;
     }
-    rememberHousehold(household);
     try {
-      await signIn(medplum, { email: email.trim(), password }, household);
+      await signIn(medplum, { email: email.trim(), password });
       void navigate('/', { replace: true });
     } catch {
       setSavedButNotSignedIn(true);
@@ -95,9 +104,9 @@ export function SetPasswordPage() {
           <form onSubmit={(e) => void handleSubmit(e)} noValidate>
             <Stack>
               <div>
-                <Title order={2}>Welcome to Boshi Health</Title>
+                <Title order={2}>Choose your password</Title>
                 <Text c="dimmed">
-                  You’ve been invited to your family’s health record. Choose a password to finish.
+                  For Boshi Health, your family’s health record. Then you’re signed in.
                 </Text>
               </div>
               <TextInput

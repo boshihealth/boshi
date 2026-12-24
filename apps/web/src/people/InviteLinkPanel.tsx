@@ -1,5 +1,5 @@
 import { Alert, Button, CopyButton, Group, Stack, Text, TextInput } from '@mantine/core';
-import type { InviteLink } from './people.ts';
+import type { InviteLink } from './accounts-api.ts';
 
 interface InviteLinkPanelProps {
   link: InviteLink;
@@ -7,15 +7,17 @@ interface InviteLinkPanelProps {
   name: string;
   /** "invite" for someone joining, "reset" for someone choosing a new password. */
   purpose: 'invite' | 'reset';
+  /** The link replaces earlier ones (sent again, or a reset), which stopped working. */
+  replaced?: boolean;
   onDone: () => void;
 }
 
 /** Shows a one-time link with Copy and Share, and plain instructions for sending it. */
-export function InviteLinkPanel({ link, name, purpose, onDone }: InviteLinkPanelProps) {
+export function InviteLinkPanel({ link, name, purpose, replaced, onDone }: InviteLinkPanelProps) {
   const host = new URL(link.url).hostname;
   const localOnly = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
   const canShare = typeof navigator.share === 'function';
-  const until = link.expiresAt ? formatUntil(link.expiresAt) : undefined;
+  const until = formatUntil(link.expiresAt);
 
   return (
     <Stack>
@@ -57,13 +59,13 @@ export function InviteLinkPanel({ link, name, purpose, onDone }: InviteLinkPanel
         )}
       </Group>
       <Text size="sm" c="dimmed">
-        The link works once{until ? `, until ${until}` : ''}. Anyone who has it can set the
-        password, so only send it to {name}.
+        The link works once, until {until}. Anyone who has it can set the password, so only send it
+        to {name}.{replaced ? ` Links made for ${name} before this one no longer work.` : ''}
       </Text>
       {localOnly && (
-        <Alert color="yellow" title="This link only works on this computer">
-          It starts with “{host}” because that is how Boshi is open here. Open Boshi at the address
-          your family’s phones use, then make the link again.
+        <Alert color="yellow" title="This link only works on the Boshi server itself">
+          It starts with “{host}”. Whoever runs your Boshi server can set BOSHI_WEB_ORIGIN to the
+          address your family’s phones use, then you can make the link again.
         </Alert>
       )}
       <Group justify="flex-end">

@@ -33,7 +33,7 @@ describe('SettingsPage', () => {
   it('lets an admin rename the household', async () => {
     const medplum = adminClient();
     renderWithProviders(<SettingsPage />, { medplum });
-    const input = screen.getByLabelText('Household name');
+    const input = screen.getByLabelText(/Household name/);
     await userEvent.clear(input);
     await userEvent.type(input, 'Doe Family');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -57,7 +57,7 @@ describe('SettingsPage', () => {
 
   it('is read-only for someone who is not a household admin', async () => {
     renderWithProviders(<SettingsPage />);
-    expect(screen.queryByLabelText('Household name')).toBeNull();
+    expect(screen.queryByLabelText(/Household name/)).toBeNull();
     expect(screen.getByText('Only a household admin can rename the household.')).toBeDefined();
     const toggle = await screen.findByRole('switch', { name: /Send anonymous usage data/ });
     expect((toggle as HTMLInputElement).disabled).toBe(true);

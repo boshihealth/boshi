@@ -16,7 +16,7 @@ import {
 import { useMedplum } from '@medplum/react-hooks';
 import type { User } from '@medplum/fhirtypes';
 import { useMediaQuery } from '@mantine/hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Credentials } from '../auth.ts';
 import {
   emptyMember,
@@ -32,7 +32,7 @@ import {
 } from '../settings/defaultLogin.ts';
 import { DefaultLoginWarning } from '../settings/DefaultLoginWarning.tsx';
 import { UsageDataSwitch } from '../settings/UsageDataDetails.tsx';
-import { runSetup, type SetupStep } from '../setup.ts';
+import { installerName, runSetup, type SetupProgress, type SetupStep } from '../setup.ts';
 import { MemberFields } from './MemberFields.tsx';
 
 const stepNames = ['Household', 'Family members', 'Usage data', 'Confirm'] as const;
@@ -42,8 +42,9 @@ const STEP_CONFIRM = 3;
 
 const stepLabels: Record<SetupStep, string> = {
   household: 'Creating your household…',
-  switch: 'Opening your household…',
   members: 'Adding family members…',
+  you: 'Making you the first member…',
+  switch: 'Opening your household…',
 };
 
 interface SetupPageProps {
@@ -66,6 +67,32 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
   const [showErrors, setShowErrors] = useState(false);
   const [progress, setProgress] = useState<SetupStep>();
   const [error, setError] = useState<string>();
+  // Kept between tries, so trying again after an error doesn't make a second household.
+  const done = useRef<SetupProgress>({ patientIds: [] });
+  // Once the household exists, going back to change it would no longer match what was made.
+  const [created, setCreated] = useState(false);
+
+  // The first member is the person setting up: fill in their name from their login, unless it is
+  // Medplum's placeholder "Medplum Admin". Only fills empty boxes, so nothing typed is overwritten.
+  useEffect(() => {
+    let cancelled = false;
+    // auth/me only gives the login's email; the server admin can read their whole User.
+    medplum
+      .get<{ user: User }>('auth/me')
+      .then((me) => (me.user.id ? medplum.readResource('User', me.user.id) : undefined))
+      .then((user) => {
+        const name = installerName(user);
+        if (!cancelled && (name.firstName || name.lastName)) {
+          setMembers((current) =>
+            current.map((m, i) => (i === 0 && !m.firstName && !m.lastName ? { ...m, ...name } : m)),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [medplum]);
 
   // Medplum's publicly known admin login must not work (ADR-016). Checked on arrival, out of
   // sight unless something is wrong; setup itself checks again before creating anything.
@@ -112,11 +139,19 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
         const me = await medplum.get<{ user: User }>('auth/me');
         signInAs = { email: me.user.email ?? '', password };
       }
-      await runSetup(medplum, signInAs, { householdName, members, usageData }, setProgress);
+      await runSetup(
+        medplum,
+        signInAs,
+        { householdName, members, usageData },
+        setProgress,
+        undefined,
+        done.current,
+      );
       onDone();
       // Signing in to the new household re-renders the app on the family home.
     } catch (err) {
       setProgress(undefined);
+      setCreated(!!done.current.project);
       if (err instanceof DefaultLoginError) {
         setLoginStatus(err.status);
         return;
@@ -152,6 +187,7 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
                   <TextInput
                     mt="md"
                     label="What should we call your household?"
+                    withAsterisk
                     placeholder="The Shen family"
                     value={householdName}
                     error={showErrors ? nameError : undefined}
@@ -163,28 +199,33 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
                 <Stepper.Step label={narrow ? undefined : stepNames[1]}>
                   <Stack mt="md">
                     <Text size="sm" c="dimmed">
-                      Add everyone whose health you'll keep track of, including yourself. You can
-                      add more later.
+                      Start with yourself, then add everyone whose health you'll keep track of. You
+                      can add more later.
                     </Text>
                     {members.map((member, i) => (
-                      <Group key={i} align="flex-start" wrap="nowrap" gap="xs">
-                        <MemberFields
-                          value={member}
-                          error={showErrors ? memberErrors[i] : undefined}
-                          onChange={(value) => {
-                            setMembers(members.map((m, j) => (j === i ? value : m)));
-                          }}
-                        />
-                        {members.length > 1 && (
-                          <CloseButton
-                            mt={28}
-                            aria-label="Remove member"
-                            onClick={() => {
-                              setMembers(members.filter((_, j) => j !== i));
+                      <Stack key={i} gap={4}>
+                        <Text size="sm" fw={600} c={i === 0 ? 'plum.8' : 'dimmed'}>
+                          {i === 0 ? 'You' : `Family member ${String(i + 1)}`}
+                        </Text>
+                        <Group align="flex-start" wrap="nowrap" gap="xs">
+                          <MemberFields
+                            value={member}
+                            error={showErrors ? memberErrors[i] : undefined}
+                            onChange={(value) => {
+                              setMembers(members.map((m, j) => (j === i ? value : m)));
                             }}
                           />
-                        )}
-                      </Group>
+                          {i > 0 && (
+                            <CloseButton
+                              mt={28}
+                              aria-label={`Remove family member ${String(i + 1)}`}
+                              onClick={() => {
+                                setMembers(members.filter((_, j) => j !== i));
+                              }}
+                            />
+                          )}
+                        </Group>
+                      </Stack>
                     ))}
                     <Button
                       variant="light"
@@ -192,7 +233,7 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
                         setMembers([...members, emptyMember(members[0]?.lastName)]);
                       }}
                     >
-                      Add another member
+                      Add a family member
                     </Button>
                   </Stack>
                 </Stepper.Step>
@@ -219,6 +260,7 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
                       {members.map((m, i) => (
                         <List.Item key={i}>
                           {[m.firstName, m.lastName].filter(Boolean).join(' ')}
+                          {i === 0 ? ' (you)' : ''}
                           {m.birthDate ? ` (born ${formatBirthDate(m.birthDate)})` : ''}
                         </List.Item>
                       ))}
@@ -232,6 +274,7 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
                     {!credentials && (
                       <PasswordInput
                         label="Your password"
+                        withAsterisk
                         description="The page was reloaded, so please enter your password again to finish."
                         autoComplete="current-password"
                         value={password}
@@ -248,7 +291,7 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
               <Group justify="space-between">
                 <Button
                   variant="default"
-                  disabled={active === STEP_HOUSEHOLD || progress !== undefined}
+                  disabled={active === STEP_HOUSEHOLD || progress !== undefined || created}
                   onClick={() => {
                     setShowErrors(false);
                     setActive((s) => s - 1);

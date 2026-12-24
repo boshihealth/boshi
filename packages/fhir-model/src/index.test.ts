@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PERSON_ID_SYSTEM,
+  personIdOf,
+  withPersonId,
   DocumentTypes,
   parsePluginScope,
   parseSourceUri,
@@ -82,5 +85,16 @@ describe('questionnaireUrl', () => {
     expect(questionnaireUrl('vision-prescription')).toBe(
       'https://boshihealth.com/fhir/Questionnaire/vision-prescription',
     );
+  });
+});
+
+describe('person IDs', () => {
+  it('reads and replaces the person ID, keeping other identifiers', () => {
+    const mrn = { system: 'urn:mrn', value: '42' };
+    expect(personIdOf({ identifier: [mrn] })).toBeUndefined();
+    const identifiers = withPersonId([mrn, { system: PERSON_ID_SYSTEM, value: 'old' }], 'new');
+    expect(identifiers).toEqual([mrn, { system: PERSON_ID_SYSTEM, value: 'new' }]);
+    expect(personIdOf({ identifier: identifiers })).toBe('new');
+    expect(withPersonId(undefined, 'a')).toEqual([{ system: PERSON_ID_SYSTEM, value: 'a' }]);
   });
 });

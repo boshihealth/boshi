@@ -1,31 +1,31 @@
-import { DocumentTypes } from '@boshi/fhir-model';
 import {
   Alert,
   Button,
   FileButton,
   Group,
+  Input,
   Modal,
-  NativeSelect,
   Progress,
   Stack,
   Text,
-  TextInput,
 } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { ContentType, createReference } from '@medplum/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
-import { useState } from 'react';
-import { parseTypedDate } from '../../household.ts';
+import { useEffect, useState } from 'react';
+import { loadProviderNames, type ProviderName } from '../../care-team/providers.ts';
 import { detectCda, isXmlFile, type CdaInfo } from '../../member/ccda.ts';
 import {
   buildDocumentReference,
   checkUploadFile,
   formatFileSize,
+  resolveAuthor,
+  type DocumentDetails,
   UPLOAD_ACCEPT,
 } from '../../member/documents.ts';
+import { DocumentDetailsFields } from '../documents/DocumentDetailsFields.tsx';
 
 interface UploadDocumentModalProps {
   patient: Patient;
@@ -50,18 +50,38 @@ export function UploadDocumentModal({
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string>();
   const [cda, setCda] = useState<CdaInfo>();
-  const [typeCode, setTypeCode] = useState('');
-  const [title, setTitle] = useState('');
-  const [date, setDate] = useState('');
+  const [details, setDetails] = useState<DocumentDetails>({
+    typeCode: '',
+    title: '',
+    date: '',
+    from: '',
+  });
+  const { typeCode } = details;
+  const [providers, setProviders] = useState<ProviderName[]>([]);
   const [showErrors, setShowErrors] = useState(false);
   const [progress, setProgress] = useState<number>();
   const [saveError, setSaveError] = useState<string>();
+
+  // The household's doctors and clinics, offered as you type "who is it from".
+  useEffect(() => {
+    let cancelled = false;
+    loadProviderNames(medplum)
+      .then((names) => {
+        if (!cancelled) {
+          setProviders(names);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [medplum]);
 
   async function choose(picked: File | null) {
     setFile(picked);
     if (cda) {
       // The type came from the last file; let the parent choose again.
-      setTypeCode('');
+      setDetails((d) => ({ ...d, typeCode: '' }));
     }
     setCda(undefined);
     setSaveError(undefined);
@@ -72,9 +92,12 @@ export function UploadDocumentModal({
     const info = detectCda(await picked.text());
     setCda(info);
     if (info) {
-      setTypeCode(info.typeCode);
-      setTitle((t) => t || (info.title ?? ''));
-      setDate((d) => d || (info.date ?? ''));
+      setDetails((d) => ({
+        ...d,
+        typeCode: info.typeCode,
+        title: d.title || (info.title ?? ''),
+        date: d.date || (info.date ?? ''),
+      }));
     }
   }
 
@@ -104,15 +127,17 @@ export function UploadDocumentModal({
       setSaveError("We couldn't upload this file. Check your connection and try again.");
       return;
     }
+    const author = resolveAuthor(details.from, providers);
     try {
       await medplum.createResource(
         buildDocumentReference({
+          author,
           patient: patientRef,
           attachment,
           size: file.size,
           typeCode,
-          title,
-          date,
+          title: details.title,
+          date: details.date,
           ...(cda ? { cdaFormat: cda.format } : {}),
           now: new Date().toISOString(),
         }),
@@ -135,7 +160,7 @@ export function UploadDocumentModal({
           A PDF, a photo or screenshot of a paper record, or a CCD file from a patient portal. We
           keep the file exactly as it is.
         </Text>
-        <div>
+        <Input.Wrapper label="File" withAsterisk>
           <FileButton onChange={(f) => void choose(f)} accept={UPLOAD_ACCEPT}>
             {(props) => (
               <Button {...props} variant={file ? 'default' : 'filled'} fullWidth disabled={busy}>
@@ -158,7 +183,7 @@ export function UploadDocumentModal({
               {fileError}
             </Text>
           )}
-        </div>
+        </Input.Wrapper>
         {cda && (
           <Alert color="blue" variant="light">
             {cda.isCcd
@@ -166,37 +191,12 @@ export function UploadDocumentModal({
               : 'This is a health document from a portal. We filled in what we could.'}
           </Alert>
         )}
-        <NativeSelect
-          label="What kind of document is it?"
-          value={typeCode}
-          onChange={(e) => {
-            setTypeCode(e.currentTarget.value);
-          }}
-          data={[
-            { value: '', label: 'Choose one…', disabled: true },
-            ...DocumentTypes.map((t) => ({ value: t.code, label: t.label })),
-          ]}
-          error={showErrors && !typeCode ? 'Choose what kind of document this is.' : undefined}
-        />
-        <TextInput
-          label="Title (optional)"
-          placeholder={file?.name ?? 'e.g. Allergy test results'}
-          value={title}
-          onChange={(e) => {
-            setTitle(e.currentTarget.value);
-          }}
-        />
-        <DateInput
-          label="Date of the visit or report (optional)"
-          placeholder="MM/DD/YYYY"
-          valueFormat="MM/DD/YYYY"
-          dateParser={parseTypedDate}
-          maxDate={new Date()}
-          clearable
-          value={date || null}
-          onChange={(d) => {
-            setDate(d ?? '');
-          }}
+        <DocumentDetailsFields
+          value={details}
+          onChange={setDetails}
+          providerNames={providers.map((p) => p.label)}
+          fileName={file?.name}
+          showErrors={showErrors}
         />
         {busy && (
           <div>

@@ -138,3 +138,35 @@ export function ageInYears(birthDate: string | undefined, today = new Date()): n
   }
   return age;
 }
+
+/** A member's name and birth date, for editing them. */
+export function memberInputOf(patient: Patient): MemberInput {
+  const name = patient.name?.[0];
+  return {
+    firstName: name?.given?.join(' ') ?? name?.text ?? '',
+    lastName: name?.family ?? '',
+    birthDate: patient.birthDate ?? '',
+  };
+}
+
+/**
+ * The member with an edited name and birth date. The first name (written as given names) and the
+ * last name replace those of their main name; anything else on the record is kept.
+ */
+export function applyMemberInput(patient: Patient, input: MemberInput): Patient {
+  const [first, ...others] = patient.name ?? [];
+  const family = input.lastName.trim();
+  const given = input.firstName.trim().split(/\s+/).filter(Boolean);
+  // The old family name and text go; given and family are set from the input.
+  const kept = { ...first };
+  delete kept.family;
+  delete kept.text;
+  const name = { use: 'official' as const, ...kept, given, ...(family ? { family } : {}) };
+  const updated: Patient = { ...patient, name: [name, ...others] };
+  if (input.birthDate) {
+    updated.birthDate = input.birthDate;
+  } else {
+    delete updated.birthDate;
+  }
+  return updated;
+}

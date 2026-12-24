@@ -1,60 +1,323 @@
-import { Anchor, Box, Button, Container, Group } from '@mantine/core';
-import type { ReactNode } from 'react';
+import {
+  ActionIcon,
+  Anchor,
+  AppShell,
+  Avatar,
+  Box,
+  Container,
+  Group,
+  Menu,
+  NavLink,
+  Stack,
+  Text,
+  ThemeIcon,
+  UnstyledButton,
+} from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { useMedplum } from '@medplum/react-hooks';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import {
+  IconArrowsExchange,
+  IconChartLine,
+  IconCheck,
+  IconChevronDown,
+  IconClipboardHeart,
+  IconFolder,
+  IconHome,
+  IconLogout,
+  IconPlant2,
+  IconSettings,
+  IconStethoscope,
+  IconUsers,
+  type Icon,
+} from '@tabler/icons-react';
+import { useState } from 'react';
+import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
+import { knownHouseholds } from './households/households.ts';
+import { SwitchHouseholdModal } from './households/SwitchHouseholdModal.tsx';
+import { memberDisplayName } from './household.ts';
+import {
+  MEMBER_TABS,
+  MembersProvider,
+  memberTabPath,
+  useMembers,
+  type MemberTab,
+} from './members/MembersContext.tsx';
+import { surfaces } from './theme.ts';
 
-/** The frame around every signed-in page: the household's name, the main sections and sign-out. */
+interface Section {
+  label: string;
+  icon: Icon;
+  /** Home is family-wide; every other section is about one member. */
+  tab: MemberTab | 'home';
+}
+
+const SECTIONS: readonly Section[] = [
+  { label: 'Home', icon: IconHome, tab: 'home' },
+  { label: 'Summary', icon: IconClipboardHeart, tab: 'summary' },
+  { label: 'Documents', icon: IconFolder, tab: 'documents' },
+  { label: 'Logs', icon: IconChartLine, tab: 'logs' },
+  { label: 'Care Team', icon: IconStethoscope, tab: 'care-team' },
+];
+
+/** Where the app is: Home, a member tab (and which member), or elsewhere (e.g. Settings). */
+function useWhere(): { tab: MemberTab | 'home' | undefined; memberId: string | undefined } {
+  const { pathname } = useLocation();
+  const match = useMatch('/members/:id/:tab/*');
+  if (pathname === '/') {
+    return { tab: 'home', memberId: undefined };
+  }
+  const tab = MEMBER_TABS.find((t) => t === match?.params.tab);
+  return { tab, memberId: match?.params.id };
+}
+
+/** The frame around every signed-in page. */
 export function AppLayout() {
-  const medplum = useMedplum();
-  const navigate = useNavigate();
   return (
-    <>
-      <Box component="header" style={{ borderBottom: '1px solid var(--mantine-color-gray-3)' }}>
-        <Container size="md" py="sm">
-          <Group justify="space-between" wrap="nowrap">
-            <Anchor component={Link} to="/" underline="never" c="inherit" fw={700} truncate>
-              {medplum.getProject()?.name ?? 'Boshi Health'}
-            </Anchor>
-            <Group gap="xs" wrap="nowrap">
-              <SectionLink to="/" end>
-                Family
-              </SectionLink>
-              <SectionLink to="/settings">Settings</SectionLink>
-              <Button
-                variant="subtle"
-                size="compact-sm"
-                onClick={() => {
-                  void medplum.signOut();
-                  void navigate('/');
-                }}
-              >
-                Sign out
-              </Button>
-            </Group>
-          </Group>
-        </Container>
-      </Box>
-      <Container size="md" py="lg">
-        <Outlet />
-      </Container>
-    </>
+    <MembersProvider>
+      <Shell />
+    </MembersProvider>
   );
 }
 
-/** A header link that shows in bold when its section is open. */
-function SectionLink({ to, end, children }: { to: string; end?: boolean; children: ReactNode }) {
+function Shell() {
+  const mobile = useMediaQuery('(max-width: 48em)');
   return (
-    <NavLink to={to} end={end} style={{ textDecoration: 'none' }}>
-      {({ isActive }) => (
-        <Anchor
-          component="span"
-          size="sm"
-          c={isActive ? 'grape' : 'dimmed'}
-          fw={isActive ? 700 : 500}
+    <AppShell
+      layout="alt"
+      header={{ height: 64 }}
+      navbar={{ width: 240, breakpoint: 'sm', collapsed: { mobile: true } }}
+      footer={{ height: 72, collapsed: !mobile }}
+      padding={{ base: 'lg', sm: 'xl' }}
+    >
+      <AppShell.Header bg={surfaces.page}>
+        <Group h="100%" px={{ base: 'lg', sm: 'xl' }} justify="space-between" wrap="nowrap">
+          <MemberSwitcher />
+          <SettingsMenu />
+        </Group>
+      </AppShell.Header>
+      <AppShell.Navbar p="lg" bg={surfaces.page}>
+        <Brand />
+        <Stack gap={4} mt="xl">
+          {SECTIONS.map((s) => (
+            <SectionNavLink key={s.tab} section={s} />
+          ))}
+        </Stack>
+      </AppShell.Navbar>
+      <AppShell.Main>
+        <Container size={1200} p={0}>
+          <Outlet />
+        </Container>
+      </AppShell.Main>
+      <AppShell.Footer bg={surfaces.card}>
+        <Group h="100%" grow gap={0} wrap="nowrap">
+          {SECTIONS.map((s) => (
+            <TabBarButton key={s.tab} section={s} />
+          ))}
+        </Group>
+      </AppShell.Footer>
+    </AppShell>
+  );
+}
+
+function Brand() {
+  return (
+    <Anchor component={Link} to="/" underline="never" aria-label="Boshi Health, Home">
+      <Group gap="sm" wrap="nowrap">
+        <ThemeIcon size={40} radius="xl" color="plum.7">
+          <IconPlant2 size={22} />
+        </ThemeIcon>
+        <Text ff="heading" fw={600} fz="xl" c="plum.9" lh={1.1}>
+          Boshi Health
+        </Text>
+      </Group>
+    </Anchor>
+  );
+}
+
+/** Where a section's link goes: Home, or that tab for the member being looked at. */
+function useSectionLink(section: Section): { to: string; active: boolean } {
+  const where = useWhere();
+  const { currentMemberId } = useMembers();
+  if (section.tab === 'home') {
+    return { to: '/', active: where.tab === 'home' };
+  }
+  return {
+    to: memberTabPath(section.tab, where.memberId ?? currentMemberId),
+    active: where.tab === section.tab,
+  };
+}
+
+function SectionNavLink({ section }: { section: Section }) {
+  const { to, active } = useSectionLink(section);
+  const Icon = section.icon;
+  return (
+    <NavLink
+      component={Link}
+      to={to}
+      label={section.label}
+      leftSection={<Icon size={20} stroke={1.75} />}
+      active={active}
+      variant="light"
+      fw={600}
+      style={{ borderRadius: 'var(--mantine-radius-xl)' }}
+    />
+  );
+}
+
+function TabBarButton({ section }: { section: Section }) {
+  const { to, active } = useSectionLink(section);
+  const Icon = section.icon;
+  return (
+    <UnstyledButton
+      component={Link}
+      to={to}
+      aria-current={active ? 'page' : undefined}
+      h="100%"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 2,
+      }}
+      c={active ? 'plum.7' : 'dark.6'}
+    >
+      <Icon size={22} stroke={active ? 2.25 : 1.75} />
+      <Text size="xs" fw={600} c="inherit">
+        {section.label}
+      </Text>
+    </UnstyledButton>
+  );
+}
+
+/**
+ * Who the page is about. On Home it reads "All family"; picking someone opens their Summary.
+ * On a member tab it lists members only, and switching keeps you on the same tab.
+ */
+function MemberSwitcher() {
+  const navigate = useNavigate();
+  const where = useWhere();
+  const { members } = useMembers();
+  const onMemberTab = where.tab !== undefined && where.tab !== 'home';
+  const selected = onMemberTab ? members?.find((m) => m.id === where.memberId) : undefined;
+  const label = selected
+    ? memberDisplayName(selected)
+    : where.tab === 'home'
+      ? 'All family'
+      : 'Choose someone';
+
+  return (
+    <Menu position="bottom-start" width={260} radius="lg" shadow="sm">
+      <Menu.Target>
+        <UnstyledButton
+          aria-label={`Showing ${label}. Change who you're looking at`}
+          px="sm"
+          py={6}
+          style={{
+            border: `1px solid ${surfaces.border}`,
+            borderRadius: 'var(--mantine-radius-xl)',
+            background: surfaces.card,
+            minWidth: 0,
+          }}
         >
-          {children}
-        </Anchor>
-      )}
-    </NavLink>
+          <Group gap="sm" wrap="nowrap">
+            <Avatar size={28} radius="xl" color="plum">
+              {selected ? memberDisplayName(selected).charAt(0) : <IconUsers size={16} />}
+            </Avatar>
+            <Text size="sm" fw={600} truncate maw={180}>
+              {label}
+            </Text>
+            <IconChevronDown size={16} />
+          </Group>
+        </UnstyledButton>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>Show health for</Menu.Label>
+        {!onMemberTab && (
+          <Menu.Item
+            leftSection={<IconUsers size={16} />}
+            rightSection={where.tab === 'home' ? <IconCheck size={16} /> : undefined}
+            onClick={() => void navigate('/')}
+          >
+            All family
+          </Menu.Item>
+        )}
+        {members?.map((m) => (
+          <Menu.Item
+            key={m.id}
+            leftSection={
+              <Avatar size={22} radius="xl" color="plum">
+                {memberDisplayName(m).charAt(0)}
+              </Avatar>
+            }
+            rightSection={m.id === selected?.id ? <IconCheck size={16} /> : undefined}
+            onClick={() =>
+              void navigate(
+                memberTabPath(where.tab && where.tab !== 'home' ? where.tab : 'summary', m.id),
+              )
+            }
+          >
+            {memberDisplayName(m)}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
+function SettingsMenu() {
+  const medplum = useMedplum();
+  const navigate = useNavigate();
+  // Offered to anyone this device knows is in more than one household.
+  const [switching, setSwitching] = useState(false);
+  const several = knownHouseholds(medplum).length > 1;
+  return (
+    <>
+      <Menu position="bottom-end" width={220} radius="lg" shadow="sm">
+        <Menu.Target>
+          <ActionIcon variant="default" size={40} radius="xl" aria-label="Settings and sign out">
+            <IconSettings size={20} />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Box px="sm" py={6}>
+            <Text size="xs" c="dimmed" truncate>
+              {medplum.getProject()?.name}
+            </Text>
+          </Box>
+          {several && (
+            <Menu.Item
+              leftSection={<IconArrowsExchange size={16} />}
+              onClick={() => {
+                setSwitching(true);
+              }}
+            >
+              Switch household
+            </Menu.Item>
+          )}
+          <Menu.Item
+            leftSection={<IconSettings size={16} />}
+            onClick={() => void navigate('/settings')}
+          >
+            Settings
+          </Menu.Item>
+          <Menu.Item
+            leftSection={<IconLogout size={16} />}
+            onClick={() => {
+              void medplum.signOut();
+              void navigate('/');
+            }}
+          >
+            Sign out
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      <SwitchHouseholdModal
+        opened={switching}
+        onClose={() => {
+          setSwitching(false);
+        }}
+      />
+    </>
   );
 }

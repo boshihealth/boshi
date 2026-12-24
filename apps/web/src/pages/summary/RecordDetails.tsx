@@ -1,0 +1,237 @@
+import { Alert, Badge, Button, Divider, Drawer, Group, Stack, Text } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { IconEye, IconEyeOff, IconPencil, IconTrash } from '@tabler/icons-react';
+import { useState } from 'react';
+import { formatRecordDate, type RecordItem } from '../../member/records.ts';
+import { BADGE_COLORS } from './SummarySection.tsx';
+
+/** What the parent can do with a record: change or remove one they entered, hide one they didn't. */
+export interface RecordActions {
+  onEdit?: (() => void) | undefined;
+  onRemove?: (() => Promise<void>) | undefined;
+  onHide?: (() => Promise<void>) | undefined;
+  /** Hidden records: put back in the summary. Needs no confirmation. */
+  onUnhide?: (() => Promise<void>) | undefined;
+}
+
+interface RecordDetailsProps extends RecordActions {
+  item: RecordItem;
+  /** Whose record it is, for the confirmation, e.g. "Jane". */
+  firstName: string;
+  onClose: () => void;
+}
+
+/** One record in plain words, where it came from, and what can be done with it. */
+export function RecordDetails({
+  item,
+  firstName,
+  onClose,
+  onEdit,
+  onRemove,
+  onHide,
+  onUnhide,
+}: RecordDetailsProps) {
+  const phone = useMediaQuery('(max-width: 36em)');
+  const updated = formatRecordDate(item.updated);
+  return (
+    <Drawer
+      opened
+      onClose={onClose}
+      title={item.title}
+      position={phone ? 'bottom' : 'right'}
+      size={phone ? 'auto' : 'md'}
+      radius={phone ? 'lg' : 0}
+      styles={{ title: { fontWeight: 600, fontSize: 'var(--mantine-font-size-lg)' } }}
+    >
+      <Stack gap="md" pb="md">
+        {item.badges && item.badges.length > 0 && (
+          <Group gap="xs">
+            {item.badges.map((b) => (
+              <Badge key={b.label} color={BADGE_COLORS[b.tone]} tt="none">
+                {b.label}
+              </Badge>
+            ))}
+          </Group>
+        )}
+        {item.needsReview && (
+          <Alert color="bark" title="Worth a check">
+            This record didn't fully match the health record standard when it arrived. It's saved as
+            it came; compare it with the original if something looks off.
+          </Alert>
+        )}
+        <Stack gap="sm" component="dl" m={0}>
+          {item.facts?.map((fact) => (
+            <div key={fact.label}>
+              <Text component="dt" size="xs" c="dimmed" fw={600}>
+                {fact.label}
+              </Text>
+              <Text component="dd" m={0} style={{ whiteSpace: 'pre-line' }}>
+                {fact.value}
+              </Text>
+            </div>
+          ))}
+        </Stack>
+        <Divider />
+        <Stack gap={4}>
+          <Text size="xs" c="dimmed" fw={600}>
+            Where it came from
+          </Text>
+          <Text>{item.source ?? 'Not recorded'}</Text>
+          {updated && (
+            <Text size="sm" c="dimmed">
+              Last saved {updated}
+            </Text>
+          )}
+        </Stack>
+        <DetailActions
+          title={item.title}
+          firstName={firstName}
+          onEdit={onEdit}
+          onRemove={onRemove}
+          onHide={onHide}
+          onUnhide={onUnhide}
+        />
+      </Stack>
+    </Drawer>
+  );
+}
+
+/**
+ * Edit and Remove for what the family entered; Hide for what a portal or file sent. Removing or
+ * hiding asks first, in place, so the sheet never stacks another dialog on a phone.
+ */
+function DetailActions({
+  title,
+  firstName,
+  onEdit,
+  onRemove,
+  onHide,
+  onUnhide,
+}: RecordActions & { title: string; firstName: string }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const action = onRemove ?? onHide;
+  if (onUnhide) {
+    return (
+      <Stack gap="xs">
+        <Text size="sm" c="dimmed">
+          You hid this from {firstName}'s summary. It stays under "Hidden and past" until you show
+          it again.
+        </Text>
+        {error && (
+          <Text size="sm" c="red">
+            {error}
+          </Text>
+        )}
+        <Button
+          variant="light"
+          leftSection={<IconEye size={16} aria-hidden />}
+          loading={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(undefined);
+            onUnhide().catch(() => {
+              setError("We couldn't show this again. Check your connection and try again.");
+              setBusy(false);
+            });
+          }}
+        >
+          Show in summary again
+        </Button>
+      </Stack>
+    );
+  }
+  if (!onEdit && !action) {
+    return null;
+  }
+  const removing = !!onRemove;
+
+  async function confirm() {
+    if (!action) {
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+    } catch {
+      setError(
+        `We couldn't ${removing ? 'remove' : 'hide'} this. Check your connection and try again.`,
+      );
+      setBusy(false);
+    }
+  }
+
+  if (confirming) {
+    return (
+      <Alert
+        color={removing ? 'red' : 'gray'}
+        title={removing ? `Remove ${title}?` : `Hide ${title}?`}
+      >
+        <Stack gap="sm">
+          <Text size="sm">
+            {removing
+              ? `It will no longer show in ${firstName}'s summary. Boshi keeps its history, in case you need it later.`
+              : `It will no longer show in ${firstName}'s summary. The record stays as it was sent.`}
+          </Text>
+          {error && (
+            <Text size="sm" c="red">
+              {error}
+            </Text>
+          )}
+          <Group justify="flex-end" gap="xs">
+            <Button
+              variant="default"
+              disabled={busy}
+              onClick={() => {
+                setConfirming(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button color={removing ? 'red' : 'dark'} loading={busy} onClick={() => void confirm()}>
+              {removing ? 'Remove' : 'Hide'}
+            </Button>
+          </Group>
+        </Stack>
+      </Alert>
+    );
+  }
+
+  return (
+    <Stack gap="xs">
+      {!onEdit && onHide && (
+        <Text size="sm" c="dimmed">
+          This came from outside your family's entries, so it can't be changed here. If it's wrong,
+          ask the clinic to fix it; you can hide it from the summary.
+        </Text>
+      )}
+      <Group grow gap="sm">
+        {onEdit && (
+          <Button
+            variant="light"
+            leftSection={<IconPencil size={16} aria-hidden />}
+            onClick={onEdit}
+          >
+            Edit
+          </Button>
+        )}
+        {action && (
+          <Button
+            variant="subtle"
+            color={removing ? 'red' : 'gray'}
+            leftSection={
+              removing ? <IconTrash size={16} aria-hidden /> : <IconEyeOff size={16} aria-hidden />
+            }
+            onClick={() => {
+              setConfirming(true);
+            }}
+          >
+            {removing ? 'Remove' : 'Hide from summary'}
+          </Button>
+        )}
+      </Group>
+    </Stack>
+  );
+}

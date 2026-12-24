@@ -1,21 +1,31 @@
 import {
   Alert,
-  Avatar,
   Button,
   Card,
+  Grid,
   Group,
   Loader,
   Modal,
   SimpleGrid,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { useMedplum } from '@medplum/react-hooks';
-import type { Patient } from '@medplum/fhirtypes';
-import { useEffect, useState } from 'react';
+import type { Appointment, Task } from '@medplum/fhirtypes';
+import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
+import { IconUserPlus } from '@tabler/icons-react';
+import { useState } from 'react';
 import { Link } from 'react-router';
+import { PageHeader } from '../components/PageHeader.tsx';
+import { AppointmentList } from '../home/AppointmentList.tsx';
+import { AppointmentModal } from '../home/AppointmentModal.tsx';
+import { MemberAvatar } from '../home/MemberAvatar.tsx';
+import { QuickLog } from '../home/QuickLog.tsx';
+import { ReminderList } from '../home/ReminderList.tsx';
+import { ReminderModal } from '../home/ReminderModal.tsx';
+import { SectionTitle } from '../home/SectionTitle.tsx';
+import { greeting, weekSummary } from '../home/summary.ts';
+import { useHomeData } from '../home/useHomeData.ts';
 import {
   ageInYears,
   buildMemberPatient,
@@ -24,96 +34,168 @@ import {
   validateMember,
   type MemberInput,
 } from '../household.ts';
+import { LogMeasurementModal } from '../logs/LogMeasurementModal.tsx';
+import type { MeasurementType } from '../logs/measurements.ts';
+import { memberTabPath, useMembers } from '../members/MembersContext.tsx';
 import { MemberFields } from './MemberFields.tsx';
+import { cardButtonStyle } from '../home/styles.ts';
 
-/** The family home: everyone in the household, and a way to add someone. */
+type Editing =
+  | { kind: 'appointment'; appointment?: Appointment }
+  | { kind: 'reminder'; reminder?: Task }
+  | { kind: 'measurement'; type: MeasurementType }
+  | { kind: 'member' };
+
+/**
+ * The family home, the only page about everyone: what's coming up (appointments and reminders,
+ * entered by hand), shortcuts to log things, and the family itself.
+ */
 export function HomePage() {
   const medplum = useMedplum();
-  const [members, setMembers] = useState<Patient[]>();
-  const [loadError, setLoadError] = useState<string>();
-  const [adding, setAdding] = useState(false);
+  const profile = useMedplumProfile();
+  const { members, error: membersError, refresh } = useMembers();
+  // Home is about everyone, so forms ask who each entry is for; with one member there's no choice.
+  const onlyMemberId = members?.length === 1 ? members[0]?.id : undefined;
+  const { data, error, reload } = useHomeData();
+  const [editing, setEditing] = useState<Editing>();
+  const close = () => {
+    setEditing(undefined);
+  };
 
-  // Bumped to reload the list, e.g. after adding a member.
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    medplum
-      .searchResources('Patient', { _count: '100' }, { cache: 'no-cache' })
-      .then((results) => {
-        if (!cancelled) {
-          setMembers(
-            [...results].sort((a, b) => memberDisplayName(a).localeCompare(memberDisplayName(b))),
-          );
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Could not load your family.');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [medplum, refreshKey]);
+  const firstName = profile?.name?.[0]?.given?.[0];
+  const household = medplum.getProject()?.name;
 
   return (
-    <>
-      <Stack>
-        <div>
-          <Title order={2}>Family</Title>
-          <Text c="dimmed">Everyone's health, in one place.</Text>
-        </div>
-        {loadError && <Alert color="red">{loadError}</Alert>}
-        {!members && !loadError && <Loader />}
-        {members && (
-          <SimpleGrid cols={{ base: 1, xs: 2, sm: 3 }}>
-            {members.map((patient) => (
-              <MemberCard key={patient.id} patient={patient} />
-            ))}
-          </SimpleGrid>
-        )}
-        <Group>
-          <Button
-            onClick={() => {
-              setAdding(true);
-            }}
-          >
-            Add a family member
-          </Button>
-        </Group>
-      </Stack>
-      <AddMemberModal
-        opened={adding}
-        onClose={() => {
-          setAdding(false);
+    <Stack gap="xl">
+      <PageHeader
+        eyebrow={household}
+        title={`${greeting()}${firstName ? `, ${firstName}` : ''}`}
+        description={data ? weekSummary(data.appointments, data.reminders) : undefined}
+      />
+      {(error ?? membersError) && <Alert color="red">{error ?? membersError}</Alert>}
+
+      <QuickLog
+        onLog={(type) => {
+          setEditing({ kind: 'measurement', type });
         }}
-        onAdded={() => {
-          setAdding(false);
-          setRefreshKey((k) => k + 1);
+        onAddAppointment={() => {
+          setEditing({ kind: 'appointment' });
+        }}
+        onAddReminder={() => {
+          setEditing({ kind: 'reminder' });
         }}
       />
-    </>
-  );
-}
 
-function MemberCard({ patient }: { patient: Patient }) {
-  const name = memberDisplayName(patient);
-  const age = ageInYears(patient.birthDate);
-  return (
-    <Card withBorder component={Link} to={`/members/${patient.id ?? ''}`}>
-      <Group>
-        <Avatar color="grape" radius="xl">
-          {name.charAt(0)}
-        </Avatar>
-        <div>
-          <Text fw={600}>{name}</Text>
-          <Text size="sm" c="dimmed">
-            {age === undefined ? 'Birth date not added' : `${String(age)} years old`}
-          </Text>
-        </div>
-      </Group>
-    </Card>
+      {!data && !error ? (
+        <Loader />
+      ) : (
+        <Grid gutter="xl">
+          <Grid.Col span={{ base: 12, md: 7 }}>
+            <AppointmentList
+              appointments={data?.appointments ?? []}
+              onAdd={() => {
+                setEditing({ kind: 'appointment' });
+              }}
+              onOpen={(appointment) => {
+                setEditing({ kind: 'appointment', appointment });
+              }}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, md: 5 }}>
+            <Stack gap="xl">
+              <ReminderList
+                reminders={data?.reminders ?? []}
+                onAdd={() => {
+                  setEditing({ kind: 'reminder' });
+                }}
+                onOpen={(reminder) => {
+                  setEditing({ kind: 'reminder', reminder });
+                }}
+                onChanged={reload}
+              />
+              <Stack gap="sm">
+                <SectionTitle title="Your family" />
+                {!members && !membersError && <Loader size="sm" />}
+                {members && (
+                  <SimpleGrid cols={{ base: 2, xs: 3, md: 2 }} spacing="sm">
+                    {members.map((m) => {
+                      const age = ageInYears(m.birthDate);
+                      return (
+                        <Card
+                          key={m.id}
+                          component={Link}
+                          to={memberTabPath('summary', m.id)}
+                          p="sm"
+                        >
+                          <Group gap="sm" wrap="nowrap">
+                            <MemberAvatar patient={m} size={40} />
+                            <div style={{ minWidth: 0 }}>
+                              <Text fw={600} truncate>
+                                {memberDisplayName(m)}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {age === undefined ? 'Age not added' : `${String(age)} years old`}
+                              </Text>
+                            </div>
+                          </Group>
+                        </Card>
+                      );
+                    })}
+                    <Card
+                      component="button"
+                      p="sm"
+                      onClick={() => {
+                        setEditing({ kind: 'member' });
+                      }}
+                      style={{ ...cardButtonStyle, borderStyle: 'dashed' }}
+                    >
+                      <Group gap="sm" wrap="nowrap" c="plum.7">
+                        <IconUserPlus size={22} />
+                        <Text fw={600} c="plum.7">
+                          Add a family member
+                        </Text>
+                      </Group>
+                    </Card>
+                  </SimpleGrid>
+                )}
+              </Stack>
+            </Stack>
+          </Grid.Col>
+        </Grid>
+      )}
+
+      <AppointmentModal
+        opened={editing?.kind === 'appointment'}
+        appointment={editing?.kind === 'appointment' ? editing.appointment : undefined}
+        practitioners={data?.practitioners ?? []}
+        defaultPatientId={onlyMemberId}
+        onClose={close}
+        onSaved={reload}
+      />
+      <ReminderModal
+        opened={editing?.kind === 'reminder'}
+        reminder={editing?.kind === 'reminder' ? editing.reminder : undefined}
+        defaultPatientId={onlyMemberId}
+        onClose={close}
+        onSaved={reload}
+      />
+      {editing?.kind === 'measurement' && (
+        <LogMeasurementModal
+          type={editing.type}
+          opened
+          defaultPatientId={onlyMemberId}
+          onClose={close}
+        />
+      )}
+      <AddMemberModal
+        opened={editing?.kind === 'member'}
+        onClose={close}
+        onAdded={() => {
+          close();
+          refresh();
+        }}
+      />
+    </Stack>
   );
 }
 

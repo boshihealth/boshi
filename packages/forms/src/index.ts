@@ -1,2 +1,10 @@
+export * from './common.ts';
 export * from './vision-prescription.ts';
+export * from './medication.ts';
+export * from './vaccine.ts';
+export * from './allergy.ts';
+export * from './condition.ts';
+export * from './procedure.ts';
+export * from './blood-type.ts';
+export * from './remove.ts';
 export { newUuid } from './uuid.ts';

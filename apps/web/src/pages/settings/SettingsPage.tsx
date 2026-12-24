@@ -3,6 +3,7 @@ import { useMedplum } from '@medplum/react-hooks';
 import { canChangeSettings } from '../../settings/household.ts';
 import { AboutServer } from './AboutServer.tsx';
 import { HouseholdSettings } from './HouseholdSettings.tsx';
+import { MyHouseholds } from './MyHouseholds.tsx';
 import { PeopleSettings } from './PeopleSettings.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 import { UsageDataSettings } from './UsageDataSettings.tsx';
@@ -20,6 +21,7 @@ export function SettingsPage() {
         )}
       </div>
       <HouseholdSettings canEdit={canEdit} />
+      <MyHouseholds />
       <SettingsSection>
         <PeopleSettings />
       </SettingsSection>

@@ -6,7 +6,11 @@ import { AppLayout } from './AppLayout.tsx';
 import { SUPER_ADMIN_PROJECT_NAME, type Credentials } from './auth.ts';
 import { HomePage } from './pages/HomePage.tsx';
 import { SetPasswordPage } from './pages/invite/SetPasswordPage.tsx';
-import { MemberPage } from './pages/member/MemberPage.tsx';
+import { MemberRoute } from './members/MemberRoute.tsx';
+import { CareTeamPage } from './pages/care-team/CareTeamPage.tsx';
+import { DocumentsPage } from './pages/documents/DocumentsPage.tsx';
+import { LogsPage } from './pages/logs/LogsPage.tsx';
+import { SummaryPage } from './pages/summary/SummaryPage.tsx';
 import { SettingsPage } from './pages/settings/SettingsPage.tsx';
 import { SetupPage } from './pages/SetupPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
@@ -49,9 +53,16 @@ export function App() {
   }
   return (
     <Routes>
-      <Route element={<AppLayout />}>
+      {/* Keyed by household, so switching households starts afresh: its members, its memory. */}
+      <Route element={<AppLayout key={medplum.getProject()?.id} />}>
         <Route index element={<HomePage />} />
-        <Route path="members/:id" element={<MemberPage />} />
+        <Route path="members/:id" element={<MemberRoute />}>
+          <Route index element={<Navigate to="summary" replace />} />
+          <Route path="summary" element={<SummaryPage />} />
+          <Route path="documents" element={<DocumentsPage />} />
+          <Route path="logs" element={<LogsPage />} />
+          <Route path="care-team" element={<CareTeamPage />} />
+        </Route>
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
