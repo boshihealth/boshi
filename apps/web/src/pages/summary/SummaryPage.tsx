@@ -58,7 +58,7 @@ import {
   type RecordFormProps,
 } from './RecordForms.tsx';
 import { SummarySection } from './SummarySection.tsx';
-import { DentalVisitForm, TherapyVisitForm } from './VisitForms.tsx';
+import { VisitForm } from './VisitForms.tsx';
 
 type FormName =
   | 'medication'
@@ -68,8 +68,7 @@ type FormName =
   | 'vaccine'
   | 'vision'
   | 'blood-type'
-  | 'dental-visit'
-  | 'therapy-visit';
+  | 'visit';
 
 /** The form open now: a new entry, or an edit of a saved record. */
 interface OpenForm {
@@ -92,7 +91,7 @@ const FORM_FOR: Partial<Record<Resource['resourceType'], FormName>> = {
 function formFor(resource: Resource): FormName | undefined {
   if (resource.resourceType === 'Encounter') {
     const kind = visitKind(resource);
-    return kind ? (kind === 'dental' ? 'dental-visit' : 'therapy-visit') : undefined;
+    return kind ? 'visit' : undefined;
   }
   return FORM_FOR[resource.resourceType];
 }
@@ -353,17 +352,15 @@ export function SummaryPage() {
         <SummarySection
           title="Visits"
           icon={IconStethoscope}
-          actions={[
-            { label: 'Log dental visit', onClick: open('dental-visit') },
-            { label: 'Log therapy visit', onClick: open('therapy-visit') },
-          ]}
+          addLabel="Add visit"
+          onAdd={open('visit')}
           items={sortForSummary(
             visits.map((v) =>
               isHidden(v.encounter) ? { ...visitItem(v), hidden: true } : visitItem(v),
             ),
           )}
           error={errorOf(record.visits)}
-          empty={`No visits yet. Log ${firstName}'s dental checkups and therapy sessions.`}
+          empty={`No visits yet. Add ${firstName}'s doctor, dentist and therapy visits.`}
           onOpen={setDetails}
         />
       </SimpleGrid>
@@ -407,8 +404,7 @@ export function SummaryPage() {
       {form?.name === 'blood-type' && (
         <BloodTypeForm {...formProps} editing={editingAs<Observation>(form, 'Observation')} />
       )}
-      {form?.name === 'dental-visit' && <DentalVisitForm {...formProps} visit={visitOf(form)} />}
-      {form?.name === 'therapy-visit' && <TherapyVisitForm {...formProps} visit={visitOf(form)} />}
+      {form?.name === 'visit' && <VisitForm {...formProps} visit={visitOf(form)} />}
       {form?.name === 'vision' && (
         <VisionPrescriptionModal
           patient={record.patient}

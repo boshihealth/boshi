@@ -37,9 +37,15 @@ async function setup(add?: (medplum: MedplumClient, patient: Patient) => Promise
 
 const visits = () => within(screen.getByRole('region', { name: 'Visits' }));
 
-async function openForm(user: ReturnType<typeof userEvent.setup>, button: string) {
-  await user.click(visits().getByRole('button', { name: button }));
-  return screen.findByRole('dialog', { name: button });
+/** Opens Add visit and picks the kind of visit. */
+async function openForm(
+  user: ReturnType<typeof userEvent.setup>,
+  type: 'Medical' | 'Dental' | 'Therapy',
+) {
+  await user.click(visits().getByRole('button', { name: 'Add visit' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add visit' });
+  await user.click(within(dialog).getByRole('radio', { name: type }));
+  return dialog;
 }
 
 async function closed() {
@@ -57,16 +63,73 @@ describe('Visits on the Summary', () => {
     }
   });
 
-  it('starts empty, with a way to log each kind of visit', async () => {
+  it('starts empty, with one button for every kind of visit', async () => {
     await setup();
     expect(visits().getByText(/No visits yet/)).toBeDefined();
-    expect(visits().getByRole('button', { name: 'Log dental visit' })).toBeDefined();
-    expect(visits().getByRole('button', { name: 'Log therapy visit' })).toBeDefined();
+    expect(visits().getAllByRole('button', { name: /visit/i })).toHaveLength(1);
+    expect(visits().getByRole('button', { name: 'Add visit' })).toBeDefined();
+  });
+
+  it('adds a doctor visit by default, with its reason', async () => {
+    const { medplum, patient, user } = await setup();
+    await user.click(visits().getByRole('button', { name: 'Add visit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add visit' });
+    expect(within(dialog).getByRole('radio', { name: 'Medical' })).toHaveProperty('checked', true);
+    // Only a doctor visit asks for a reason; only a dental one for what was done.
+    expect(within(dialog).queryByRole('checkbox', { name: 'Cleaning' })).toBeNull();
+    await user.type(within(dialog).getByLabelText(/Date of the visit/), '11/03/2026{Enter}');
+    await user.type(within(dialog).getByLabelText('Doctor or clinic (optional)'), 'Dr. Lin');
+    await user.type(within(dialog).getByLabelText('Reason for the visit (optional)'), 'Ear ache');
+    await user.type(within(dialog).getByLabelText('Notes (optional)'), 'Drops for a week.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await closed();
+
+    await visits().findByText('Doctor visit');
+    expect(visits().getByText('Nov 3, 2026 · Dr. Lin · Ear ache')).toBeDefined();
+    const [encounter] = await medplum.searchResources('Encounter', byPatient(patient), NO_CACHE);
+    expect(encounter).toMatchObject({
+      status: 'finished',
+      type: [{ coding: [{ system: VISIT_TYPES, code: 'medical-visit' }] }],
+      reasonCode: [{ text: 'Ear ache' }],
+      participant: [{ individual: { display: 'Dr. Lin' } }],
+    });
+    const [note] = await medplum.searchResources('DocumentReference', byPatient(patient), NO_CACHE);
+    expect(note?.type?.coding?.[0]?.code).toBe('11506-3');
+    expect(noteText(note)).toBe('Drops for a week.');
+
+    // Editing keeps it a doctor visit: the kind can no longer be changed.
+    await user.click(visits().getByRole('button', { name: 'Doctor visit, details' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit doctor visit' });
+    expect(within(edit).queryByRole('radio', { name: 'Dental' })).toBeNull();
+    expect(within(edit).getByLabelText('Reason for the visit (optional)')).toHaveProperty(
+      'value',
+      'Ear ache',
+    );
+  });
+
+  it('shows the fields for the kind picked, keeping what was typed', async () => {
+    const { user } = await setup();
+    const dialog = await openForm(user, 'Dental');
+    await user.type(within(dialog).getByLabelText(/Date of the visit/), '11/03/2026{Enter}');
+    await user.type(within(dialog).getByLabelText('Dentist or clinic (optional)'), 'Dr. Sato');
+    expect(within(dialog).getByRole('checkbox', { name: 'Cleaning' })).toBeDefined();
+    expect(within(dialog).queryByLabelText('Reason for the visit (optional)')).toBeNull();
+
+    await user.click(within(dialog).getByRole('radio', { name: 'Therapy' }));
+    expect(within(dialog).queryByRole('checkbox', { name: 'Cleaning' })).toBeNull();
+    expect(within(dialog).getByRole('radio', { name: 'Psychiatrist' })).toBeDefined();
+    expect(within(dialog).getByLabelText('Therapist or clinic (optional)')).toHaveProperty(
+      'value',
+      'Dr. Sato',
+    );
+    expect(within(dialog).getByText(/Private: shown only when you open this visit/)).toBeDefined();
   });
 
   it('logs a dental visit, adding a typed dentist to the care team', async () => {
     const { medplum, patient, user } = await setup();
-    const dialog = await openForm(user, 'Log dental visit');
+    const dialog = await openForm(user, 'Dental');
     // Only the date is required.
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(within(dialog).getByText('Add the date of the visit.')).toBeDefined();
@@ -137,7 +200,7 @@ describe('Visits on the Summary', () => {
 
   it('edits a dental visit in place, keeping its history', async () => {
     const { medplum, patient, user } = await setup();
-    let dialog = await openForm(user, 'Log dental visit');
+    let dialog = await openForm(user, 'Dental');
     await user.type(within(dialog).getByLabelText(/Date of the visit/), '11/03/2026{Enter}');
     await user.click(within(dialog).getByRole('checkbox', { name: 'Cleaning' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -182,7 +245,7 @@ describe('Visits on the Summary', () => {
 
   it('removes a visit after asking, with its procedures and notes', async () => {
     const { medplum, patient, user } = await setup();
-    const dialog = await openForm(user, 'Log dental visit');
+    const dialog = await openForm(user, 'Dental');
     await user.type(within(dialog).getByLabelText(/Date of the visit/), '11/03/2026{Enter}');
     await user.click(within(dialog).getByRole('checkbox', { name: 'Fluoride' }));
     await user.type(within(dialog).getByLabelText('Notes (optional)'), 'All good.');
@@ -212,7 +275,7 @@ describe('Visits on the Summary', () => {
 
   it('keeps therapy notes out of the list, showing them only in the details', async () => {
     const { medplum, patient, user } = await setup();
-    const dialog = await openForm(user, 'Log therapy visit');
+    const dialog = await openForm(user, 'Therapy');
     await user.type(within(dialog).getByLabelText(/Date of the visit/), '12/01/2026{Enter}');
     await user.click(within(dialog).getByRole('radio', { name: 'Psychiatrist' }));
     await user.type(within(dialog).getByLabelText(/^Notes/), 'Private words about sleep.');
@@ -237,7 +300,7 @@ describe('Visits on the Summary', () => {
 
   it('saves a therapy visit with only a date: optional fields never block', async () => {
     const { medplum, patient, user } = await setup();
-    const dialog = await openForm(user, 'Log therapy visit');
+    const dialog = await openForm(user, 'Therapy');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(within(dialog).getByText('Add the date of the visit.')).toBeDefined();
     await user.type(within(dialog).getByLabelText(/Date of the visit/), '12/01/2026{Enter}');
@@ -271,7 +334,7 @@ describe('Visits on the Summary', () => {
         ],
       });
     });
-    const dialog = await openForm(user, 'Log therapy visit');
+    const dialog = await openForm(user, 'Therapy');
     await user.type(within(dialog).getByLabelText(/Date of the visit/), '12/01/2026{Enter}');
     const field = within(dialog).getByLabelText('Therapist or clinic (optional)');
     // The care team is offered as choices; typing a provider's name picks them too.

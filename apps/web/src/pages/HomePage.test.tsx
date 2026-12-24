@@ -104,12 +104,12 @@ describe('HomePage', () => {
     expect(await screen.findByText('Dentist cleaning')).toBeDefined();
   });
 
-  it('logs a dental visit from a shortcut, asking who it was for', async () => {
+  it('adds a visit from a shortcut, asking who it was for', async () => {
     const { medplum, jane, user } = await setup();
-    await user.click(screen.getByRole('button', { name: /Log dental visit/ }));
+    await user.click(screen.getByRole('button', { name: /Add visit/ }));
     expect(await screen.findByText('Who was the visit for?')).toBeDefined();
     await user.click(await screen.findByRole('radio', { name: 'Jane Doe' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Log dental visit' });
+    const dialog = await screen.findByRole('dialog', { name: 'Add visit' });
     await user.type(within(dialog).getByLabelText(/Date of the visit/), '11/03/2026{Enter}');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
@@ -118,7 +118,7 @@ describe('HomePage', () => {
         { patient: `Patient/${jane.id}` },
         { cache: 'no-cache' },
       );
-      expect(visit?.type?.[0]?.text).toBe('Dental visit');
+      expect(visit?.type?.[0]?.text).toBe('Doctor visit');
     });
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -154,12 +154,16 @@ describe('HomePage', () => {
   it('lets optional fields stay empty and marks what is required', async () => {
     const { medplum, user } = await setup();
     await user.click(screen.getByRole('button', { name: /^Add reminder$/ }));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Add what to remember, e.g. Refill inhaler.')).toBeDefined();
+    // Wait for the dialog: it opens with a transition, slower on CI than here.
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: 'Save' }));
+    expect(
+      await within(dialog).findByText('Add what to remember, e.g. Refill inhaler.'),
+    ).toBeDefined();
     // Who it is for is required too; the due date and repeats are optional.
-    await user.click(screen.getByRole('radio', { name: 'Jane Doe' }));
-    await user.type(screen.getByLabelText(/Remind me to/), 'Book flu shot');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Jane Doe' }));
+    await user.type(within(dialog).getByLabelText(/Remind me to/), 'Book flu shot');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
       const tasks = await medplum.searchResources('Task', {}, { cache: 'no-cache' });
       expect(tasks.some((t) => t.description === 'Book flu shot')).toBe(true);

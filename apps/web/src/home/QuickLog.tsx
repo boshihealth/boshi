@@ -2,13 +2,11 @@ import { Card, Flex, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core';
 import {
   IconBell,
   IconCalendarPlus,
-  IconDental,
-  IconMessageCircleHeart,
   IconScale,
+  IconStethoscope,
   type Icon,
 } from '@tabler/icons-react';
 import { MEASUREMENT_TYPES, type MeasurementType } from '../logs/measurements.ts';
-import type { VisitFormKind } from './LogVisitModal.tsx';
 import { SectionTitle } from './SectionTitle.tsx';
 import { cardButtonStyle } from './styles.ts';
 
@@ -27,7 +25,7 @@ interface QuickLogProps {
   onLog: (type: MeasurementType) => void;
   onAddAppointment: () => void;
   onAddReminder: () => void;
-  onLogVisit: (form: VisitFormKind) => void;
+  onLogVisit: () => void;
 }
 
 /** One-tap shortcuts for the things logged most often. */
@@ -60,31 +58,19 @@ export function QuickLog({ onLog, onAddAppointment, onAddReminder, onLogVisit }:
       onClick: onAddReminder,
     },
     {
-      key: 'dental-visit',
-      label: 'Log dental visit',
-      hint: 'Checkups, cleanings',
-      icon: IconDental,
-      color: 'shiso',
-      onClick: () => {
-        onLogVisit('dental');
-      },
-    },
-    {
-      key: 'therapy-visit',
-      label: 'Log therapy visit',
-      hint: 'Therapy, psychiatry',
-      icon: IconMessageCircleHeart,
-      color: 'plum',
-      onClick: () => {
-        onLogVisit('therapy');
-      },
+      key: 'visit',
+      label: 'Add visit',
+      hint: 'Doctor, dentist, therapy',
+      icon: IconStethoscope,
+      color: 'bark',
+      onClick: onLogVisit,
     },
   ];
   return (
     <Stack gap="sm">
       <SectionTitle title="Quick log" />
-      {/* Three side by side even on a phone: icon over a short label there, with a hint on wider screens. */}
-      <SimpleGrid cols={3} spacing="sm">
+      {/* Two by two on a phone (icon over a short label), one row with hints on wider screens. */}
+      <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
         {shortcuts.map((s) => (
           <Card
             key={s.key}

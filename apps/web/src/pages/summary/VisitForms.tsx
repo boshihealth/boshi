@@ -1,18 +1,25 @@
 import {
   buildDentalVisitResponse,
+  buildMedicalVisitResponse,
   buildTherapyVisitResponse,
   DentalProcedures,
   dentalVisitFromResponse,
   dentalVisitInput,
   emptyDentalVisit,
+  emptyMedicalVisit,
   emptyTherapyVisit,
+  medicalVisitFromResponse,
+  medicalVisitInput,
   therapyVisitFromResponse,
   therapyVisitInput,
   validateDentalVisit,
+  validateMedicalVisit,
   validateTherapyVisit,
+  visitKind,
   type DentalVisitInput,
+  type MedicalVisitInput,
   type SavedVisit,
-  type TherapyVisitInput,
+  type TherapyKind,
   type VisitProviderInput,
 } from '@boshi/forms';
 import type { VisitKind } from '@boshi/fhir-model';
@@ -23,6 +30,7 @@ import {
   Group,
   Input,
   Radio,
+  SegmentedControl,
   Textarea,
   TextInput,
 } from '@mantine/core';
@@ -56,6 +64,7 @@ export type VisitFormProps = RecordFormProps & { visit?: SavedVisit | undefined 
 
 /** The specialty a provider added from a visit form gets, so the Care team tab reads right. */
 const SPECIALTY_FOR: Record<VisitKind, string> = {
+  medical: '',
   dental: 'Dentist',
   therapy: '',
   psychiatry: 'Psychiatry',
@@ -126,7 +135,7 @@ function useVisitProvider(patient: Patient, firstName: string, kind: VisitKind) 
   async function resolve(input: VisitProviderInput): Promise<VisitProviderInput> {
     const name = input.provider.trim();
     if (!addToTeam || !data || !canAdd(name)) {
-      return input;
+      return { provider: input.provider, providerReference: input.providerReference };
     }
     if (added.current?.name === name) {
       return { provider: name, providerReference: added.current.reference };
@@ -201,38 +210,136 @@ function ProviderField({
   );
 }
 
-export function DentalVisitForm({ patient, firstName, visit, onClose, onSaved }: VisitFormProps) {
-  const [input, setInput] = useState<DentalVisitInput>(() =>
-    visit ? dentalVisitInput(visit) : emptyDentalVisit(),
+/** The three kinds of visit the form offers; therapy covers psychiatrists too. */
+export type VisitFormType = 'medical' | 'dental' | 'therapy';
+
+const VISIT_TYPES: { value: VisitFormType; label: string }[] = [
+  { value: 'medical', label: 'Medical' },
+  { value: 'dental', label: 'Dental' },
+  { value: 'therapy', label: 'Therapy' },
+];
+
+/** Words that change with the kind of visit. */
+const WORDS: Record<VisitFormType, { name: string; provider: string; placeholder: string }> = {
+  medical: {
+    name: 'doctor visit',
+    provider: 'Doctor or clinic',
+    placeholder: 'e.g. Dr. Lin, Maple Pediatrics',
+  },
+  dental: {
+    name: 'dental visit',
+    provider: 'Dentist or clinic',
+    placeholder: 'e.g. Dr. Sato, Bright Smiles Dental',
+  },
+  therapy: {
+    name: 'therapy visit',
+    provider: 'Therapist or clinic',
+    placeholder: 'e.g. Dr. Ruiz, Harbor Counseling',
+  },
+};
+
+/** Everything any kind of visit asks for, kept while switching kinds so nothing typed is lost. */
+type AnyVisitInput = MedicalVisitInput & DentalVisitInput & { therapyKind: TherapyKind };
+
+function emptyInput(): AnyVisitInput {
+  return { ...emptyMedicalVisit(), ...emptyDentalVisit(), therapyKind: emptyTherapyVisit().kind };
+}
+
+interface VisitFormState {
+  type: VisitFormType;
+  input: AnyVisitInput;
+}
+
+/** The form's kind and answers for a saved visit. */
+function stateOf(visit: SavedVisit): VisitFormState {
+  const kind = visitKind(visit.encounter);
+  if (kind === 'dental') {
+    return { type: 'dental', input: { ...emptyInput(), ...dentalVisitInput(visit) } };
+  }
+  if (kind === 'therapy' || kind === 'psychiatry') {
+    const { kind: therapyKind, ...rest } = therapyVisitInput(visit);
+    return { type: 'therapy', input: { ...emptyInput(), ...rest, therapyKind } };
+  }
+  return { type: 'medical', input: { ...emptyInput(), ...medicalVisitInput(visit) } };
+}
+
+/**
+ * One form for every visit: pick Medical, Dental or Therapy at the top, and the fields follow
+ * (the reason for a doctor, what was done at the dentist, who was seen for therapy). Only the
+ * date is required. Editing keeps the kind the visit was saved as.
+ */
+export function VisitForm({ patient, firstName, visit, onClose, onSaved }: VisitFormProps) {
+  const [state, setState] = useState<VisitFormState>(() =>
+    visit ? stateOf(visit) : { type: 'medical', input: emptyInput() },
   );
-  const provider = useVisitProvider(patient, firstName, 'dental');
-  const errors = validateDentalVisit(input);
+  const { type, input } = state;
+  const words = WORDS[type];
+  const kind: VisitKind = type === 'therapy' ? input.therapyKind : type;
+  const provider = useVisitProvider(patient, firstName, kind);
+  const therapyInput = { ...input, kind: input.therapyKind };
+  const errors =
+    type === 'dental'
+      ? validateDentalVisit(input)
+      : type === 'therapy'
+        ? validateTherapyVisit(therapyInput)
+        : validateMedicalVisit(input);
   const { shown, busy, saveError, save } = useFormSave({
     errors,
     editing: visit?.encounter,
     build: async (now, author, existing) => {
-      const withProvider = { ...input, ...(await provider.resolve(input)) };
-      return dentalVisitFromResponse(
-        buildDentalVisitResponse(withProvider, subjectOf(patient), now, author),
-        convertOptions(now, author, existing),
+      const who = await provider.resolve(input);
+      const subject = subjectOf(patient);
+      const options = convertOptions(now, author, existing);
+      if (type === 'dental') {
+        return dentalVisitFromResponse(
+          buildDentalVisitResponse({ ...input, ...who }, subject, now, author),
+          options,
+        );
+      }
+      if (type === 'therapy') {
+        return therapyVisitFromResponse(
+          buildTherapyVisitResponse({ ...therapyInput, ...who }, subject, now, author),
+          options,
+        );
+      }
+      return medicalVisitFromResponse(
+        buildMedicalVisitResponse({ ...input, ...who }, subject, now, author),
+        options,
       );
     },
-    savedMessage: `Saved ${firstName}'s dental visit.`,
+    savedMessage: `Saved ${firstName}'s ${words.name}.`,
     failedMessage: "We couldn't save this visit.",
     onSaved,
   });
-  const set = (change: Partial<DentalVisitInput>) => {
-    setInput({ ...input, ...change });
+  const set = (change: Partial<AnyVisitInput>) => {
+    setState({ type, input: { ...input, ...change } });
   };
+
   return (
     <FormShell
-      title={visit ? 'Edit dental visit' : 'Log dental visit'}
-      intro={visit ? undefined : 'A checkup, cleaning or anything else at the dentist.'}
+      title={visit ? `Edit ${words.name}` : 'Add visit'}
+      intro={visit ? undefined : 'A doctor, dentist or therapy visit that already happened.'}
       busy={busy}
       saveError={saveError}
       onSave={save}
       onClose={onClose}
     >
+      {!visit && (
+        <Input.Wrapper label="Kind of visit">
+          <SegmentedControl
+            fullWidth
+            mt={4}
+            value={type}
+            data={VISIT_TYPES}
+            onChange={(value) => {
+              const next = VISIT_TYPES.find((t) => t.value === value);
+              if (next) {
+                setState({ type: next.value, input });
+              }
+            }}
+          />
+        </Input.Wrapper>
+      )}
       <DateField
         label="Date of the visit"
         required
@@ -242,46 +349,80 @@ export function DentalVisitForm({ patient, firstName, visit, onClose, onSaved }:
           set({ date });
         }}
       />
+      {type === 'therapy' && (
+        <Radio.Group
+          label="Who did they see?"
+          value={input.therapyKind}
+          onChange={(value) => {
+            set({ therapyKind: value === 'psychiatry' ? 'psychiatry' : 'therapy' });
+          }}
+        >
+          <Group gap="md" mt={4}>
+            <Radio value="therapy" label="Therapist or counselor" />
+            <Radio value="psychiatry" label="Psychiatrist" />
+          </Group>
+        </Radio.Group>
+      )}
       <ProviderField
-        label="Dentist or clinic"
-        placeholder="e.g. Dr. Sato, Bright Smiles Dental"
+        label={words.provider}
+        placeholder={words.placeholder}
         firstName={firstName}
         value={input.provider}
         error={shown.provider}
         provider={provider}
         onChange={set}
       />
-      <Input.Wrapper label="What was done (optional)">
-        <Chip.Group
-          multiple
-          value={input.done}
-          onChange={(done) => {
-            set({ done });
+      {type === 'medical' && (
+        <TextInput
+          label="Reason for the visit (optional)"
+          placeholder="e.g. Yearly checkup, ear infection"
+          value={input.reason}
+          error={shown.reason}
+          onChange={(e) => {
+            set({ reason: e.currentTarget.value });
           }}
-        >
-          <Group gap="xs" mt={6}>
-            {DentalProcedures.map((p) => (
-              <Chip key={p} value={p} radius="xl" variant="outline">
-                {p}
-              </Chip>
-            ))}
-          </Group>
-        </Chip.Group>
-      </Input.Wrapper>
-      <TextInput
-        label="Anything else done (optional)"
-        placeholder="e.g. Crown, night guard"
-        value={input.other}
-        error={shown.other}
-        onChange={(e) => {
-          set({ other: e.currentTarget.value });
-        }}
-      />
+        />
+      )}
+      {type === 'dental' && (
+        <>
+          <Input.Wrapper label="What was done (optional)">
+            <Chip.Group
+              multiple
+              value={input.done}
+              onChange={(done) => {
+                set({ done });
+              }}
+            >
+              <Group gap="xs" mt={6}>
+                {DentalProcedures.map((p) => (
+                  <Chip key={p} value={p} radius="xl" variant="outline">
+                    {p}
+                  </Chip>
+                ))}
+              </Group>
+            </Chip.Group>
+          </Input.Wrapper>
+          <TextInput
+            label="Anything else done (optional)"
+            placeholder="e.g. Crown, night guard"
+            value={input.other}
+            error={shown.other}
+            onChange={(e) => {
+              set({ other: e.currentTarget.value });
+            }}
+          />
+        </>
+      )}
       <Textarea
         label="Notes (optional)"
-        placeholder="e.g. No cavities. Next cleaning in 6 months."
+        description={
+          type === 'therapy'
+            ? 'Private: shown only when you open this visit, never in the list.'
+            : undefined
+        }
+        placeholder={NOTE_PLACEHOLDERS[type]}
         autosize
-        minRows={2}
+        minRows={type === 'therapy' ? 3 : 2}
         value={input.notes}
         error={shown.notes}
         onChange={(e) => {
@@ -292,79 +433,8 @@ export function DentalVisitForm({ patient, firstName, visit, onClose, onSaved }:
   );
 }
 
-export function TherapyVisitForm({ patient, firstName, visit, onClose, onSaved }: VisitFormProps) {
-  const [input, setInput] = useState<TherapyVisitInput>(() =>
-    visit ? therapyVisitInput(visit) : emptyTherapyVisit(),
-  );
-  const provider = useVisitProvider(patient, firstName, input.kind);
-  const errors = validateTherapyVisit(input);
-  const { shown, busy, saveError, save } = useFormSave({
-    errors,
-    editing: visit?.encounter,
-    build: async (now, author, existing) => {
-      const withProvider = { ...input, ...(await provider.resolve(input)) };
-      return therapyVisitFromResponse(
-        buildTherapyVisitResponse(withProvider, subjectOf(patient), now, author),
-        convertOptions(now, author, existing),
-      );
-    },
-    savedMessage: `Saved ${firstName}'s therapy visit.`,
-    failedMessage: "We couldn't save this visit.",
-    onSaved,
-  });
-  const set = (change: Partial<TherapyVisitInput>) => {
-    setInput({ ...input, ...change });
-  };
-  return (
-    <FormShell
-      title={visit ? 'Edit therapy visit' : 'Log therapy visit'}
-      intro={visit ? undefined : 'A therapy, counseling or psychiatry appointment.'}
-      busy={busy}
-      saveError={saveError}
-      onSave={save}
-      onClose={onClose}
-    >
-      <DateField
-        label="Date of the visit"
-        required
-        value={input.date}
-        error={shown.date}
-        onChange={(date) => {
-          set({ date });
-        }}
-      />
-      <Radio.Group
-        label="Kind of visit"
-        value={input.kind}
-        onChange={(kind) => {
-          set({ kind: kind === 'psychiatry' ? 'psychiatry' : 'therapy' });
-        }}
-      >
-        <Group gap="md" mt={4}>
-          <Radio value="therapy" label="Therapy or counseling" />
-          <Radio value="psychiatry" label="Psychiatrist" />
-        </Group>
-      </Radio.Group>
-      <ProviderField
-        label="Therapist or clinic"
-        placeholder="e.g. Dr. Ruiz, Harbor Counseling"
-        firstName={firstName}
-        value={input.provider}
-        error={shown.provider}
-        provider={provider}
-        onChange={set}
-      />
-      <Textarea
-        label="Notes (optional)"
-        description="Private: shown only when you open this visit, never in the list."
-        autosize
-        minRows={3}
-        value={input.notes}
-        error={shown.notes}
-        onChange={(e) => {
-          set({ notes: e.currentTarget.value });
-        }}
-      />
-    </FormShell>
-  );
-}
+const NOTE_PLACEHOLDERS: Record<VisitFormType, string | undefined> = {
+  medical: 'e.g. Antibiotics for 10 days. Follow up if no better.',
+  dental: 'e.g. No cavities. Next cleaning in 6 months.',
+  therapy: undefined,
+};

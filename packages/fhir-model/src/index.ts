@@ -18,6 +18,7 @@ export const CodeSystems = {
 
 /** Codes for the manual-entry forms (each Questionnaire's `code`). */
 export const FormCodes = [
+  'medical-visit',
   'dental-visit',
   'therapy-visit',
   'vision-prescription',
@@ -505,12 +506,17 @@ export interface VisitType {
 }
 
 /**
- * The kinds of visit the family logs by hand. Each is an `Encounter.type` coding in Boshi's
+ * The kinds of visit the family logs by hand (a doctor, the dentist, therapy or a psychiatrist). Each is an `Encounter.type` coding in Boshi's
  * visit-type code system (no standard code system names these visit kinds plainly), and each
  * names the LOINC note type its notes are filed under (PRD, "Resources per v1 feature"; LOINC
  * names checked against the NLM LOINC table, 2026-12-23, as in DocumentTypes).
  */
 export const VisitTypes = {
+  medical: {
+    code: 'medical-visit',
+    display: 'Doctor visit',
+    note: { code: '11506-3', display: 'Progress Note' },
+  },
   dental: {
     code: 'dental-visit',
     display: 'Dental visit',

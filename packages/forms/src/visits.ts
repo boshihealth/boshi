@@ -45,11 +45,13 @@ import { markEnteredInError } from './remove.ts';
 import { newUuid } from './uuid.ts';
 
 /*
- * The dental visit and therapy visit forms (PRD, "Resources per v1 feature"):
+ * The medical, dental and therapy visit forms (PRD, "Resources per v1 feature"):
  * - every visit is an Encounter (status finished, class ambulatory) typed with a Boshi visit-type
- *   code, with the dentist or therapist as its participant;
+ *   code, with the doctor, dentist or therapist as its participant (a medical visit also keeps
+ *   its reason, as `reasonCode` text);
  * - a dental visit adds one Procedure per thing done (cleaning, X-rays, …), linked to the visit;
- * - notes, when typed, become a DocumentReference (LOINC Dentistry, Psychology or Psychiatry Note)
+ * - notes, when typed, become a DocumentReference (LOINC Progress, Dentistry, Psychology or
+ *   Psychiatry Note)
  *   holding the text as a text/plain attachment, linked to the visit.
  * Editing updates the same records (a dropped procedure or emptied note is marked entered in
  * error, never deleted); the QuestionnaireResponse and a Provenance are kept as with every form.
@@ -108,6 +110,23 @@ export const dentalVisitQuestionnaire: Questionnaire = {
   ],
 };
 
+/** The medical visit form: a doctor's visit, when, with whom, why, and notes. Only the date is required. */
+export const medicalVisitQuestionnaire: Questionnaire = {
+  resourceType: 'Questionnaire',
+  url: formQuestionnaireUrl('medical-visit'),
+  name: 'MedicalVisit',
+  title: 'Doctor visit',
+  status: 'active',
+  subjectType: ['Patient'],
+  code: [{ system: CodeSystems.form, code: 'medical-visit' }],
+  item: [
+    { linkId: 'date', text: 'Date of the visit', type: 'date', required: true },
+    ...providerItems('Doctor or clinic'),
+    { linkId: 'reason', text: 'Reason for the visit', type: 'string' },
+    { linkId: 'notes', text: 'Notes', type: 'text' },
+  ],
+};
+
 /** The therapy visit form (therapy, counseling or psychiatry). Only the date is required. */
 export const therapyVisitQuestionnaire: Questionnaire = {
   resourceType: 'Questionnaire',
@@ -154,6 +173,21 @@ export interface TherapyVisitInput extends VisitProviderInput {
   notes: string;
 }
 
+export interface MedicalVisitInput extends VisitProviderInput {
+  date: string;
+  /** Why they went, e.g. "Ear infection" or "Yearly checkup". */
+  reason: string;
+  notes: string;
+}
+
+export const emptyMedicalVisit = (): MedicalVisitInput => ({
+  date: '',
+  provider: '',
+  providerReference: '',
+  reason: '',
+  notes: '',
+});
+
 export const emptyDentalVisit = (): DentalVisitInput => ({
   date: '',
   provider: '',
@@ -175,6 +209,7 @@ export interface VisitErrors {
   date?: string;
   provider?: string;
   other?: string;
+  reason?: string;
   notes?: string;
 }
 
@@ -200,6 +235,13 @@ export function validateDentalVisit(input: DentalVisitInput, today = new Date())
   return compact({
     ...validateVisitCommon(input, today),
     other: checkText(input.other, { required: false, missing: '' }),
+  });
+}
+
+export function validateMedicalVisit(input: MedicalVisitInput, today = new Date()): VisitErrors {
+  return compact({
+    ...validateVisitCommon(input, today),
+    reason: checkText(input.reason, { required: false, missing: '' }),
   });
 }
 
@@ -252,6 +294,20 @@ export function buildDentalVisitResponse(
     ...new ResponseItems().string('notes', input.notes).items,
   ];
   return completedResponse(dentalVisitQuestionnaire, items, subject, authored, author);
+}
+
+export function buildMedicalVisitResponse(
+  input: MedicalVisitInput,
+  subject: Reference<Patient>,
+  authored: string,
+  author?: Author,
+): QuestionnaireResponse {
+  const items = [
+    ...new ResponseItems().date('date', input.date).items,
+    ...providerResponseItems(input),
+    ...new ResponseItems().string('reason', input.reason).string('notes', input.notes).items,
+  ];
+  return completedResponse(medicalVisitQuestionnaire, items, subject, authored, author);
 }
 
 export function buildTherapyVisitResponse(
@@ -367,6 +423,16 @@ export function dentalVisitInput(visit: SavedVisit): DentalVisitInput {
   };
 }
 
+/** The form filled in from a saved medical visit, for editing it. */
+export function medicalVisitInput(visit: SavedVisit): MedicalVisitInput {
+  return {
+    date: dateOnly(visit.encounter.period?.start),
+    ...providerInput(visit.encounter),
+    reason: visit.encounter.reasonCode?.[0]?.text ?? '',
+    notes: noteText(visit.note) ?? '',
+  };
+}
+
 /** The form filled in from a saved therapy visit, for editing it. */
 export function therapyVisitInput(visit: SavedVisit): TherapyVisitInput {
   return {
@@ -386,6 +452,8 @@ interface VisitParts {
   date: string;
   provider?: { display: string; reference?: string | undefined } | undefined;
   procedures: string[];
+  /** Why they went (medical visits). */
+  reason?: string | undefined;
   notes?: string | undefined;
 }
 
@@ -443,6 +511,7 @@ function visitTransaction(parts: VisitParts, options: ConvertOptions): Bundle {
       type: [{ coding: [visitTypeCoding(parts.kind)], text: VisitTypes[parts.kind].display }],
       subject: parts.patient,
       period: { start: parts.date, end: parts.date },
+      ...(parts.reason ? { reasonCode: [{ text: parts.reason }] } : {}),
       ...(providerRef
         ? { participant: [{ type: [PRIMARY_PERFORMER], individual: providerRef }] }
         : {}),
@@ -568,6 +637,31 @@ export function dentalVisitFromResponse(
       date: requiredDate(response),
       provider: providerFromAnswers(answers),
       procedures: dentalProcedureNames({ done, other: '' }),
+      notes: answers.get('notes')?.valueString?.trim(),
+    },
+    options,
+  );
+}
+
+/**
+ * Turns a medical visit response into an Encounter (with its reason), a Progress note (LOINC
+ * 11506-3) for the notes, and a Provenance. Pure: no I/O.
+ */
+export function medicalVisitFromResponse(
+  response: QuestionnaireResponse,
+  options: ConvertOptions = {},
+): Bundle {
+  const patient = checkResponse(response, medicalVisitQuestionnaire);
+  const answers = answersByLinkId(response.item);
+  return visitTransaction(
+    {
+      response,
+      patient,
+      kind: 'medical',
+      date: requiredDate(response),
+      provider: providerFromAnswers(answers),
+      procedures: [],
+      reason: answers.get('reason')?.valueString?.trim(),
       notes: answers.get('notes')?.valueString?.trim(),
     },
     options,

@@ -27,7 +27,7 @@ export const BADGE_COLORS: Record<BadgeTone, string> = {
   neutral: 'gray',
 };
 
-/** A button in a section's header, e.g. "Log dental visit". */
+/** A button in a section's header, e.g. "Add visit". */
 export interface SectionAction {
   label: string;
   onClick: () => void;
@@ -39,7 +39,7 @@ interface SummarySectionProps {
   /** The add button's words, e.g. "Add medication". */
   addLabel?: string;
   onAdd?: () => void;
-  /** Several add buttons instead of one (e.g. a dental and a therapy visit). */
+  /** Several add buttons instead of one. */
   actions?: SectionAction[];
   items: RecordItem[];
   /** Shown when there is nothing yet. */

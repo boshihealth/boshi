@@ -13,19 +13,25 @@ import { removalTransaction } from './remove.ts';
 import {
   base64ToText,
   buildDentalVisitResponse,
+  buildMedicalVisitResponse,
   buildTherapyVisitResponse,
   dentalProcedureNames,
   dentalVisitFromResponse,
   dentalVisitInput,
   dentalVisitQuestionnaire,
   emptyDentalVisit,
+  emptyMedicalVisit,
   emptyTherapyVisit,
   isVisitNote,
+  medicalVisitFromResponse,
+  medicalVisitInput,
+  medicalVisitQuestionnaire,
   noteText,
   textToBase64,
   therapyVisitFromResponse,
   therapyVisitInput,
   validateDentalVisit,
+  validateMedicalVisit,
   validateTherapyVisit,
   visitKind,
   type DentalVisitInput,
@@ -511,5 +517,70 @@ describe('visit notes', () => {
     expect(done?.type).toBe('open-choice');
     expect(done?.repeats).toBe(true);
     expect(done?.answerOption?.map((o) => o.valueString)).toContain('Cleaning');
+  });
+});
+
+describe('medical visit form', () => {
+  const checkup = {
+    ...emptyMedicalVisit(),
+    date: '2026-11-03',
+    provider: 'Dr. Lin',
+    reason: ' Ear ache ',
+    notes: 'Drops for a week.',
+  };
+
+  it('asks only for the date', () => {
+    expect(validateMedicalVisit(emptyMedicalVisit(), TODAY)).toEqual({
+      date: 'Add the date of the visit.',
+    });
+    expect(validateMedicalVisit({ ...emptyMedicalVisit(), date: '2026-12-01' }, TODAY)).toEqual({});
+    expect(
+      validateMedicalVisit({ ...checkup, reason: 'x'.repeat(201) }, TODAY).reason,
+    ).toBeTruthy();
+  });
+
+  it('saves a doctor visit with its reason and a progress note', () => {
+    const response = buildMedicalVisitResponse(checkup, patient, NOW, parent);
+    expect(response.questionnaire).toBe(formQuestionnaireUrl('medical-visit'));
+    expect(response.questionnaire).toBe(medicalVisitQuestionnaire.url);
+    const bundle = medicalVisitFromResponse(response, { now: NOW, newId: sequentialIds() });
+    expect(bundle.entry?.map((e) => e.resource?.resourceType)).toEqual([
+      'QuestionnaireResponse',
+      'Encounter',
+      'DocumentReference',
+      'Provenance',
+    ]);
+    const encounter = one<Encounter>(bundle, 'Encounter');
+    expect(visitKind(encounter)).toBe('medical');
+    expect(encounter).toMatchObject({
+      status: 'finished',
+      meta: { source: MANUAL },
+      type: [{ coding: [{ system: VISIT_TYPES, code: 'medical-visit' }], text: 'Doctor visit' }],
+      reasonCode: [{ text: 'Ear ache' }],
+      period: { start: '2026-11-03', end: '2026-11-03' },
+    });
+    const note = one<DocumentReference>(bundle, 'DocumentReference');
+    expect(note.type?.coding?.[0]?.code).toBe('11506-3');
+    expect(noteText(note)).toBe('Drops for a week.');
+  });
+
+  it('leaves the reason out when none was typed, and fills the form back in', () => {
+    const bundle = medicalVisitFromResponse(
+      buildMedicalVisitResponse({ ...emptyMedicalVisit(), date: '2026-11-03' }, patient, NOW),
+      { now: NOW },
+    );
+    expect(one<Encounter>(bundle, 'Encounter').reasonCode).toBeUndefined();
+    expect(all(bundle, 'DocumentReference')).toHaveLength(0);
+
+    const visit = saved(
+      medicalVisitFromResponse(buildMedicalVisitResponse(checkup, patient, NOW), { now: NOW }),
+    );
+    expect(medicalVisitInput(visit)).toEqual({
+      date: '2026-11-03',
+      provider: 'Dr. Lin',
+      providerReference: '',
+      reason: 'Ear ache',
+      notes: 'Drops for a week.',
+    });
   });
 });

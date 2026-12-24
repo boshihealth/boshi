@@ -600,8 +600,8 @@ export function isVisitProcedure(procedure: Procedure, visits: SavedVisit[]): bo
 }
 
 /**
- * A visit in plain words. The row shows when, with whom and (dental) what was done; notes, which
- * can be private (therapy), only ever show in the details.
+ * A visit in plain words. The row shows when, with whom, and why (a doctor visit) or what was
+ * done (dental); notes, which can be private (therapy), only ever show in the details.
  */
 export function visitItem(visit: SavedVisit): RecordItem {
   const { encounter } = visit;
@@ -613,15 +613,21 @@ export function visitItem(visit: SavedVisit): RecordItem {
     .map((p) => conceptName(p.code))
     .filter(Boolean)
     .join(', ');
+  const reason = encounter.reasonCode?.[0]?.text;
   return summaryItem(
     encounter,
-    withOptional(base(encounter, title), date, line(formatRecordDate(date), provider, done)),
+    withOptional(
+      base(encounter, title),
+      date,
+      line(formatRecordDate(date), provider, reason ?? done),
+    ),
     {
       inactive: encounter.status === 'cancelled',
       facts: facts(
         ['Visit', title],
         ['Date', formatRecordDate(date)],
         [kind === 'dental' ? 'Dentist or clinic' : 'Seen by', provider],
+        ['Reason', reason],
         ['What was done', done],
         ['Notes', noteText(visit.note)],
       ),
