@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DocumentTypes, parsePluginScope, sourceIdSystem, sourceUri } from './index.ts';
+import {
+  DocumentTypes,
+  parsePluginScope,
+  parseSourceUri,
+  questionnaireUrl,
+  sourceIdSystem,
+  sourceUri,
+} from './index.ts';
 
 describe('sourceUri', () => {
   it('builds the meta.source value for a plugin and origin', () => {
@@ -52,5 +59,28 @@ describe('DocumentTypes', () => {
   it('has unique LOINC codes', () => {
     const codes = DocumentTypes.map((t) => t.code);
     expect(new Set(codes).size).toBe(codes.length);
+  });
+});
+
+describe('parseSourceUri', () => {
+  it('reads back what sourceUri builds', () => {
+    expect(parseSourceUri(sourceUri('manual'))).toEqual({ plugin: 'manual' });
+    expect(parseSourceUri(sourceUri('epic', 'https://fhir.example.org/R4'))).toEqual({
+      plugin: 'epic',
+      origin: 'https://fhir.example.org/R4',
+    });
+  });
+
+  it('ignores sources that are not Boshi plugins', () => {
+    expect(parseSourceUri('https://example.org/something')).toBeUndefined();
+    expect(parseSourceUri('https://boshihealth.com/fhir/source/Bad Name')).toBeUndefined();
+  });
+});
+
+describe('questionnaireUrl', () => {
+  it('names a form questionnaire under the Boshi namespace', () => {
+    expect(questionnaireUrl('vision-prescription')).toBe(
+      'https://boshihealth.com/fhir/Questionnaire/vision-prescription',
+    );
   });
 });

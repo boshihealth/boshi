@@ -15,7 +15,8 @@ import {
 } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import type { User } from '@medplum/fhirtypes';
-import { useState } from 'react';
+import { useMediaQuery } from '@mantine/hooks';
+import { useEffect, useState } from 'react';
 import type { Credentials } from '../auth.ts';
 import {
   emptyMember,
@@ -24,8 +25,20 @@ import {
   validateMember,
   type MemberInput,
 } from '../household.ts';
+import {
+  checkDefaultLogin,
+  DefaultLoginError,
+  type DefaultLoginStatus,
+} from '../settings/defaultLogin.ts';
+import { DefaultLoginWarning } from '../settings/DefaultLoginWarning.tsx';
+import { UsageDataSwitch } from '../settings/UsageDataDetails.tsx';
 import { runSetup, type SetupStep } from '../setup.ts';
 import { MemberFields } from './MemberFields.tsx';
+
+const stepNames = ['Household', 'Family members', 'Usage data', 'Confirm'] as const;
+const STEP_HOUSEHOLD = 0;
+const STEP_MEMBERS = 1;
+const STEP_CONFIRM = 3;
 
 const stepLabels: Record<SetupStep, string> = {
   household: 'Creating your household…',
@@ -46,16 +59,45 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
   const [householdName, setHouseholdName] = useState('');
   const [members, setMembers] = useState<MemberInput[]>([emptyMember()]);
   const [password, setPassword] = useState('');
+  const [usageData, setUsageData] = useState(true);
+  // On a phone the four step labels don't fit in a row: show the circles, and the current step's
+  // name above them.
+  const narrow = useMediaQuery('(max-width: 30em)');
   const [showErrors, setShowErrors] = useState(false);
   const [progress, setProgress] = useState<SetupStep>();
   const [error, setError] = useState<string>();
+
+  // Medplum's publicly known admin login must not work (ADR-016). Checked on arrival, out of
+  // sight unless something is wrong; setup itself checks again before creating anything.
+  const [loginStatus, setLoginStatus] = useState<DefaultLoginStatus>();
+  const [loginCheck, setLoginCheck] = useState(0);
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void checkDefaultLogin(medplum.getBaseUrl()).then((status) => {
+      if (!cancelled) {
+        setLoginStatus(status);
+        setChecking(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [medplum, loginCheck]);
+
+  function recheckLogin() {
+    setChecking(true);
+    setError(undefined);
+    setLoginCheck((n) => n + 1);
+  }
 
   const nameError = validateHouseholdName(householdName);
   const memberErrors = members.map((m) => validateMember(m));
   const membersValid = memberErrors.every((e) => e === undefined);
 
   function next() {
-    const valid = active === 0 ? !nameError : membersValid;
+    const valid =
+      active === STEP_HOUSEHOLD ? !nameError : active === STEP_MEMBERS ? membersValid : true;
     setShowErrors(!valid);
     if (valid) {
       setActive((s) => s + 1);
@@ -70,125 +112,164 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
         const me = await medplum.get<{ user: User }>('auth/me');
         signInAs = { email: me.user.email ?? '', password };
       }
-      await runSetup(medplum, signInAs, { householdName, members }, setProgress);
+      await runSetup(medplum, signInAs, { householdName, members, usageData }, setProgress);
       onDone();
       // Signing in to the new household re-renders the app on the family home.
     } catch (err) {
       setProgress(undefined);
+      if (err instanceof DefaultLoginError) {
+        setLoginStatus(err.status);
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Setup failed. Please try again.');
     }
   }
 
+  const blocked = loginStatus === 'unsafe' || loginStatus === 'unknown';
+
   return (
-    <Center mih="100vh" p="md">
-      <Paper withBorder shadow="sm" p="xl" w="100%" maw={640}>
+    <Center mih="100vh" p={{ base: 'xs', sm: 'md' }}>
+      <Paper withBorder shadow="sm" p={{ base: 'md', sm: 'xl' }} w="100%" maw={640}>
         <Stack>
           <div>
             <Title order={2}>Welcome to Boshi Health</Title>
-            <Text c="dimmed">Let's set up your family's health record. It takes a minute.</Text>
+            <Text c="dimmed">
+              Let's set up your family's health record. It takes a few minutes.
+            </Text>
           </div>
-          <Stepper active={active} size="sm">
-            <Stepper.Step label="Household">
-              <TextInput
-                mt="md"
-                label="What should we call your household?"
-                placeholder="The Shen family"
-                value={householdName}
-                error={showErrors ? nameError : undefined}
-                onChange={(e) => {
-                  setHouseholdName(e.currentTarget.value);
-                }}
-              />
-            </Stepper.Step>
-            <Stepper.Step label="Family members">
-              <Stack mt="md">
-                <Text size="sm" c="dimmed">
-                  Add everyone whose health you'll keep track of, including yourself. You can add
-                  more later.
+          {blocked ? (
+            <DefaultLoginWarning status={loginStatus} checking={checking} onRetry={recheckLogin} />
+          ) : (
+            <>
+              {narrow && (
+                <Text size="sm" fw={600}>
+                  Step {Math.min(active, STEP_CONFIRM) + 1} of {stepNames.length}:{' '}
+                  {stepNames[Math.min(active, STEP_CONFIRM)]}
                 </Text>
-                {members.map((member, i) => (
-                  <Group key={i} align="flex-start" wrap="nowrap" gap="xs">
-                    <MemberFields
-                      value={member}
-                      error={showErrors ? memberErrors[i] : undefined}
-                      onChange={(value) => {
-                        setMembers(members.map((m, j) => (j === i ? value : m)));
+              )}
+              <Stepper active={active} size="xs">
+                <Stepper.Step label={narrow ? undefined : stepNames[0]}>
+                  <TextInput
+                    mt="md"
+                    label="What should we call your household?"
+                    placeholder="The Shen family"
+                    value={householdName}
+                    error={showErrors ? nameError : undefined}
+                    onChange={(e) => {
+                      setHouseholdName(e.currentTarget.value);
+                    }}
+                  />
+                </Stepper.Step>
+                <Stepper.Step label={narrow ? undefined : stepNames[1]}>
+                  <Stack mt="md">
+                    <Text size="sm" c="dimmed">
+                      Add everyone whose health you'll keep track of, including yourself. You can
+                      add more later.
+                    </Text>
+                    {members.map((member, i) => (
+                      <Group key={i} align="flex-start" wrap="nowrap" gap="xs">
+                        <MemberFields
+                          value={member}
+                          error={showErrors ? memberErrors[i] : undefined}
+                          onChange={(value) => {
+                            setMembers(members.map((m, j) => (j === i ? value : m)));
+                          }}
+                        />
+                        {members.length > 1 && (
+                          <CloseButton
+                            mt={28}
+                            aria-label="Remove member"
+                            onClick={() => {
+                              setMembers(members.filter((_, j) => j !== i));
+                            }}
+                          />
+                        )}
+                      </Group>
+                    ))}
+                    <Button
+                      variant="light"
+                      onClick={() => {
+                        setMembers([...members, emptyMember(members[0]?.lastName)]);
                       }}
-                    />
-                    {members.length > 1 && (
-                      <CloseButton
-                        mt={28}
-                        aria-label="Remove member"
-                        onClick={() => {
-                          setMembers(members.filter((_, j) => j !== i));
+                    >
+                      Add another member
+                    </Button>
+                  </Stack>
+                </Stepper.Step>
+                <Stepper.Step label={narrow ? undefined : stepNames[2]}>
+                  <Stack mt="md">
+                    <Text>
+                      Boshi can send its makers anonymous usage data, so we learn what works and
+                      what breaks. It never includes your family's health information.
+                    </Text>
+                    <UsageDataSwitch checked={usageData} onChange={setUsageData} />
+                    <Text size="sm" c="dimmed">
+                      You can change this any time in Settings. Boshi doesn't collect usage data
+                      yet; your choice is saved for when it does.
+                    </Text>
+                  </Stack>
+                </Stepper.Step>
+                <Stepper.Step label={narrow ? undefined : stepNames[3]}>
+                  <Stack mt="md">
+                    <Text>
+                      <b>{householdName.trim()}</b> with {members.length}{' '}
+                      {members.length === 1 ? 'member' : 'members'}:
+                    </Text>
+                    <List>
+                      {members.map((m, i) => (
+                        <List.Item key={i}>
+                          {[m.firstName, m.lastName].filter(Boolean).join(' ')}
+                          {m.birthDate ? ` (born ${formatBirthDate(m.birthDate)})` : ''}
+                        </List.Item>
+                      ))}
+                    </List>
+                    <Text size="sm">
+                      Anonymous usage data: <b>{usageData ? 'on' : 'off'}</b>
+                    </Text>
+                    <Text size="sm" c="dimmed">
+                      Once you're in, you can invite the other parent from Settings → People.
+                    </Text>
+                    {!credentials && (
+                      <PasswordInput
+                        label="Your password"
+                        description="The page was reloaded, so please enter your password again to finish."
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.currentTarget.value);
                         }}
                       />
                     )}
-                  </Group>
-                ))}
+                    {error && <Alert color="red">{error}</Alert>}
+                    {progress && <Text c="dimmed">{stepLabels[progress]}</Text>}
+                  </Stack>
+                </Stepper.Step>
+              </Stepper>
+              <Group justify="space-between">
                 <Button
-                  variant="light"
+                  variant="default"
+                  disabled={active === STEP_HOUSEHOLD || progress !== undefined}
                   onClick={() => {
-                    setMembers([...members, emptyMember(members[0]?.lastName)]);
+                    setShowErrors(false);
+                    setActive((s) => s - 1);
                   }}
                 >
-                  Add another member
+                  Back
                 </Button>
-              </Stack>
-            </Stepper.Step>
-            <Stepper.Step label="Confirm">
-              <Stack mt="md">
-                <Text>
-                  <b>{householdName.trim()}</b> with {members.length}{' '}
-                  {members.length === 1 ? 'member' : 'members'}:
-                </Text>
-                <List>
-                  {members.map((m, i) => (
-                    <List.Item key={i}>
-                      {[m.firstName, m.lastName].filter(Boolean).join(' ')}
-                      {m.birthDate ? ` (born ${formatBirthDate(m.birthDate)})` : ''}
-                    </List.Item>
-                  ))}
-                </List>
-                {!credentials && (
-                  <PasswordInput
-                    label="Your password"
-                    description="The page was reloaded, so please enter your password again to finish."
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.currentTarget.value);
-                    }}
-                  />
+                {active < STEP_CONFIRM ? (
+                  <Button onClick={next}>Next</Button>
+                ) : (
+                  <Button
+                    loading={progress !== undefined}
+                    disabled={!credentials && !password}
+                    onClick={() => void finish()}
+                  >
+                    Create household
+                  </Button>
                 )}
-                {error && <Alert color="red">{error}</Alert>}
-                {progress && <Text c="dimmed">{stepLabels[progress]}</Text>}
-              </Stack>
-            </Stepper.Step>
-          </Stepper>
-          <Group justify="space-between">
-            <Button
-              variant="default"
-              disabled={active === 0 || progress !== undefined}
-              onClick={() => {
-                setShowErrors(false);
-                setActive((s) => s - 1);
-              }}
-            >
-              Back
-            </Button>
-            {active < 2 ? (
-              <Button onClick={next}>Next</Button>
-            ) : (
-              <Button
-                loading={progress !== undefined}
-                disabled={!credentials && !password}
-                onClick={() => void finish()}
-              >
-                Create household
-              </Button>
-            )}
-          </Group>
+              </Group>
+            </>
+          )}
         </Stack>
       </Paper>
     </Center>

@@ -1,6 +1,7 @@
 import type { ProjectMembership } from '@medplum/fhirtypes';
-import { describe, expect, it } from 'vitest';
-import { chooseMembership } from './auth.ts';
+import { MockClient } from '@medplum/mock';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chooseMembership, signIn } from './auth.ts';
 import { unwrapProject } from './setup.ts';
 
 const membership = (id: string, projectId: string, projectName: string): ProjectMembership => ({
@@ -49,5 +50,49 @@ describe('unwrapProject', () => {
 
   it('rejects anything else', () => {
     expect(() => unwrapProject({ resourceType: 'Parameters', parameter: [] })).toThrow();
+  });
+});
+
+describe('signIn', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('names the remembered household, so a login that belongs to it is found', async () => {
+    localStorage.setItem('boshi.household', 'p-home');
+    const medplum = new MockClient();
+    const startLogin = vi
+      .spyOn(medplum, 'startLogin')
+      .mockResolvedValue({ login: 'l1', code: 'c1' });
+    vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
+    await signIn(medplum, { email: 'jane@example.com', password: 'blue-kite-42' });
+    expect(startLogin).toHaveBeenCalledWith({
+      email: 'jane@example.com',
+      password: 'blue-kite-42',
+      projectId: 'p-home',
+    });
+  });
+
+  it('tries again without a remembered household that no longer works', async () => {
+    localStorage.setItem('boshi.household', 'p-gone');
+    const medplum = new MockClient();
+    const startLogin = vi
+      .spyOn(medplum, 'startLogin')
+      .mockRejectedValueOnce(new Error('User not found'))
+      .mockResolvedValueOnce({ login: 'l1', code: 'c1' });
+    vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
+    await signIn(medplum, { email: 'john@example.com', password: 'blue-kite-42' });
+    expect(startLogin).toHaveBeenLastCalledWith({
+      email: 'john@example.com',
+      password: 'blue-kite-42',
+    });
+  });
+
+  it('remembers the household it signed in to', async () => {
+    const medplum = new MockClient();
+    vi.spyOn(medplum, 'startLogin').mockResolvedValue({ login: 'l1', code: 'c1' });
+    vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
+    await signIn(medplum, { email: 'john@example.com', password: 'blue-kite-42' });
+    expect(localStorage.getItem('boshi.household')).toBe(medplum.getProject()?.id);
   });
 });

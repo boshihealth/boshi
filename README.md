@@ -33,6 +33,10 @@ npm run check     # format check, lint, typecheck and tests (what CI runs)
 
 The monorepo uses npm workspaces and Turborepo. To run Boshi itself, see [deploy/README.md](deploy/README.md).
 
+## Usage data
+
+Boshi is designed to send anonymous usage data (which features are used, error reports, versions) and **never** health information, names or anything that identifies a family. It is on by default and easy to turn off, in setup or in Settings. Nothing is sent yet. The exact list is in [deploy/README.md](deploy/README.md#usage-data) and on the Settings page.
+
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

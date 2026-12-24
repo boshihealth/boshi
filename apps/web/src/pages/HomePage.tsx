@@ -3,7 +3,6 @@ import {
   Avatar,
   Button,
   Card,
-  Container,
   Group,
   Loader,
   Modal,
@@ -16,6 +15,7 @@ import { notifications } from '@mantine/notifications';
 import { useMedplum } from '@medplum/react-hooks';
 import type { Patient } from '@medplum/fhirtypes';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import {
   ageInYears,
   buildMemberPatient,
@@ -58,17 +58,12 @@ export function HomePage() {
   }, [medplum, refreshKey]);
 
   return (
-    <Container size="md" py="lg">
+    <>
       <Stack>
-        <Group justify="space-between">
-          <div>
-            <Title order={2}>{medplum.getProject()?.name ?? 'Your family'}</Title>
-            <Text c="dimmed">Everyone's health, in one place.</Text>
-          </div>
-          <Button variant="subtle" onClick={() => void medplum.signOut()}>
-            Sign out
-          </Button>
-        </Group>
+        <div>
+          <Title order={2}>Family</Title>
+          <Text c="dimmed">Everyone's health, in one place.</Text>
+        </div>
         {loadError && <Alert color="red">{loadError}</Alert>}
         {!members && !loadError && <Loader />}
         {members && (
@@ -98,7 +93,7 @@ export function HomePage() {
           setRefreshKey((k) => k + 1);
         }}
       />
-    </Container>
+    </>
   );
 }
 
@@ -106,7 +101,7 @@ function MemberCard({ patient }: { patient: Patient }) {
   const name = memberDisplayName(patient);
   const age = ageInYears(patient.birthDate);
   return (
-    <Card withBorder>
+    <Card withBorder component={Link} to={`/members/${patient.id ?? ''}`}>
       <Group>
         <Avatar color="grape" radius="xl">
           {name.charAt(0)}

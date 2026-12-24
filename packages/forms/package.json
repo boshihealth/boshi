@@ -1,0 +1,19 @@
+{
+  "name": "@boshi/forms",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Manual-entry forms for Boshi Health: Questionnaires and the pure functions that turn their answers into FHIR records.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@boshi/fhir-model": "*",
+    "@medplum/fhirtypes": "5.3.1"
+  }
+}

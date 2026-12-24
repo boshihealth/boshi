@@ -1,0 +1,75 @@
+import { Button, Group, Text, TextInput } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { useMedplum } from '@medplum/react-hooks';
+import { useState } from 'react';
+import { validateHouseholdName } from '../../household.ts';
+import { renameHousehold } from '../../settings/household.ts';
+import { SettingsSection } from './SettingsSection.tsx';
+
+/** The household's name. Admins can rename it; everyone else sees it. */
+export function HouseholdSettings({ canEdit }: { canEdit: boolean }) {
+  const medplum = useMedplum();
+  const currentName = medplum.getProject()?.name ?? '';
+  const [name, setName] = useState(currentName);
+  const [showError, setShowError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const error = validateHouseholdName(name);
+  const unchanged = name.trim() === currentName;
+
+  async function save() {
+    if (error) {
+      setShowError(true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await renameHousehold(medplum, name);
+      setName(name.trim());
+      setShowError(false);
+      notifications.show({ message: 'Household name saved.' });
+    } catch (err) {
+      notifications.show({
+        color: 'red',
+        message: err instanceof Error ? err.message : 'Could not save the name.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!canEdit) {
+    return (
+      <SettingsSection title="Household">
+        <Text>{currentName}</Text>
+        <Text size="sm" c="dimmed">
+          Only a household admin can rename the household.
+        </Text>
+      </SettingsSection>
+    );
+  }
+  return (
+    <SettingsSection title="Household">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <Group align="flex-start" gap="sm" wrap="nowrap">
+          <TextInput
+            style={{ flex: 1 }}
+            label="Household name"
+            value={name}
+            error={showError ? error : undefined}
+            onChange={(e) => {
+              setName(e.currentTarget.value);
+            }}
+          />
+          <Button type="submit" mt={25} loading={busy} disabled={unchanged}>
+            Save
+          </Button>
+        </Group>
+      </form>
+    </SettingsSection>
+  );
+}

@@ -7,6 +7,7 @@ import { MedplumClient } from '@medplum/core';
 import { MedplumProvider } from '@medplum/react-hooks';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router';
 import { App } from './App.tsx';
 
 const medplum = new MedplumClient({
@@ -27,11 +28,13 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <MedplumProvider medplum={medplum}>
-      <MantineProvider theme={theme}>
-        <Notifications position="top-center" />
-        <App />
-      </MantineProvider>
-    </MedplumProvider>
+    <BrowserRouter>
+      <MedplumProvider medplum={medplum}>
+        <MantineProvider theme={theme}>
+          <Notifications position="top-center" />
+          <App />
+        </MantineProvider>
+      </MedplumProvider>
+    </BrowserRouter>
   </StrictMode>,
 );

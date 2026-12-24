@@ -32,6 +32,21 @@ If port 3000 or 8103 is already used on your computer, set `BOSHI_APP_PORT` or `
 
 To reach Boshi from other devices on your network, set `BOSHI_APP_ORIGIN` and `BOSHI_SERVER_ORIGIN` to the address you type in the browser, and `BOSHI_BIND_ADDRESS=0.0.0.0`. Only do this on a network you trust (behind a firewall or VPN); HTTPS setup comes later.
 
+## First-run setup
+
+The first time the admin signs in to Boshi's web app, it walks through setup: household name, family members, usage data, confirm. Before anything is created it checks that Medplum's publicly known default login (`admin@example.com` / `medplum_admin`) does **not** work on your server, and stops with instructions if it does.
+
+That login only exists if Medplum first started without `BOSHI_ADMIN_EMAIL` and `BOSHI_ADMIN_PASSWORD` set (for example with another Compose file). Medplum reads them **only on its very first start**, so setting them afterwards changes nothing. On a server that has never been set up, the fix is to start again from empty: `docker compose down -v` (this deletes the server's data), set both values in `.env` (or run `./scripts/generate-env.sh`), then `docker compose up -d`. If the server already holds data you want to keep, change that account's password in Medplum's admin app instead.
+
+## Usage data
+
+Boshi is designed to send anonymous usage data to help improve it, and never health data. It is on by default; the household admin can turn it off during setup or at any time in **Settings → Usage data**.
+
+- **Sent:** which features are used, and how often; error reports, with no names or health details in them; the version of Boshi and of the server.
+- **Never sent:** health information of any kind; names, birth dates, emails or photos; anything that identifies your family or your server, such as addresses or record numbers.
+
+Nothing is sent yet: Boshi has no collector so far, and only stores the household's choice. A server-wide setting to turn usage data off for every household (planned: `BOSHI_USAGE_DATA=off` in `.env`) will come with the collector.
+
 ## Differences from Medplum's sample Compose file
 
 - Exact image versions, never `latest`.

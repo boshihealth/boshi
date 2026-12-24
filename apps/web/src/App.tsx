@@ -1,8 +1,13 @@
 import { Center, Loader } from '@mantine/core';
 import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
 import { useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router';
+import { AppLayout } from './AppLayout.tsx';
 import { SUPER_ADMIN_PROJECT_NAME, type Credentials } from './auth.ts';
 import { HomePage } from './pages/HomePage.tsx';
+import { SetPasswordPage } from './pages/invite/SetPasswordPage.tsx';
+import { MemberPage } from './pages/member/MemberPage.tsx';
+import { SettingsPage } from './pages/settings/SettingsPage.tsx';
 import { SetupPage } from './pages/SetupPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 
@@ -22,7 +27,13 @@ export function App() {
     );
   }
   if (!profile) {
-    return <SignInPage onFirstRun={setSetupCredentials} />;
+    return (
+      <Routes>
+        {/* Where an invited parent chooses their password. */}
+        <Route path="/setpassword/:id/:secret" element={<SetPasswordPage />} />
+        <Route path="*" element={<SignInPage onFirstRun={setSetupCredentials} />} />
+      </Routes>
+    );
   }
   // Signing in always prefers a household, so landing in Medplum's admin project means
   // no household exists yet: this is a fresh server, and the installer sets it up.
@@ -36,5 +47,14 @@ export function App() {
       />
     );
   }
-  return <HomePage />;
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route index element={<HomePage />} />
+        <Route path="members/:id" element={<MemberPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
 }
