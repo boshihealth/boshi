@@ -14,6 +14,18 @@ export function isOwnFile(medplum: MedplumClient, url: string): boolean {
   }
 }
 
+/**
+ * Reads a stored file. Medplum's own `download` hands back an error page as if it were the file, so
+ * a failed read could be shown, or exported, in the file's place; this throws instead.
+ */
+export async function downloadFile(medplum: MedplumClient, url: string): Promise<Blob> {
+  const response = await medplum.downloadResponse(url);
+  if (!response.ok) {
+    throw new Error(`The file could not be read (${String(response.status)}).`);
+  }
+  return response.blob();
+}
+
 export async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = '';

@@ -18,7 +18,7 @@ import {
 } from '@medplum/core';
 import type { Bundle, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
 import { memberDisplayName } from '../household.ts';
-import { blobToBase64, isOwnFile } from './files.ts';
+import { blobToBase64, downloadFile, isOwnFile } from './files.ts';
 
 const PAGE = '500';
 const fresh = { cache: 'no-cache' as const };
@@ -151,7 +151,7 @@ async function putFilesInside(medplum: MedplumClient, records: Resource[]): Prom
   await inTurns(linked, async (attachment) => {
     let blob: Blob | undefined;
     try {
-      blob = await medplum.download(attachment.url ?? '');
+      blob = await downloadFile(medplum, attachment.url ?? '');
     } catch {
       blob = undefined;
     }

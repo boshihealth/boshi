@@ -31,7 +31,7 @@ import {
 import { frameNote, type FramedNote } from '../../member/html-note.ts';
 import { openToPrint, printPage } from '../../member/print.ts';
 import { documentItem, documentTypeLabel, formatRecordDate } from '../../member/records.ts';
-import { base64ToBlob, isOwnFile } from '../../transfer/files.ts';
+import { base64ToBlob, downloadFile, isOwnFile } from '../../transfer/files.ts';
 import { CcdView } from './CcdView.tsx';
 import { HtmlNote } from './HtmlNote.tsx';
 import { PdfPages } from './PdfPages.tsx';
@@ -139,7 +139,7 @@ export function DocumentViewer({
         }
         return;
       } else {
-        blob = await medplum.download(attachment.url);
+        blob = await downloadFile(medplum, attachment.url);
       }
       // A web page instead of the file means the link went somewhere other than Medplum's
       // file storage (for example a wrong server address); never show that page as the file.

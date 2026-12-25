@@ -7,7 +7,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_CCD } from '../../member/sample-ccd.ts';
-import { renderMemberPage } from '../../test-utils.tsx';
+import { fileResponse, renderMemberPage } from '../../test-utils.tsx';
 import { DocumentsPage } from './DocumentsPage.tsx';
 
 // PDF.js draws on a canvas, which jsdom lacks; stand in for it and check what it is given.
@@ -172,8 +172,8 @@ describe('DocumentsPage', () => {
       );
     });
     const download = vi
-      .spyOn(medplum, 'download')
-      .mockResolvedValue(new Blob([SAMPLE_CCD], { type: 'application/cda+xml' }));
+      .spyOn(medplum, 'downloadResponse')
+      .mockResolvedValue(fileResponse(new Blob([SAMPLE_CCD], { type: 'application/cda+xml' })));
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
 
@@ -195,7 +195,7 @@ describe('DocumentsPage', () => {
         }),
       );
     });
-    const download = vi.spyOn(medplum, 'download');
+    const download = vi.spyOn(medplum, 'downloadResponse');
     await user.click(await screen.findByRole('button', { name: 'Open Elsewhere' }));
     expect(await screen.findByText(/kept on another website/)).toBeDefined();
     expect(download).not.toHaveBeenCalled();
@@ -205,8 +205,8 @@ describe('DocumentsPage', () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(doc(hana, 'Scan', '11506-3'));
     });
-    vi.spyOn(medplum, 'download').mockResolvedValue(
-      new Blob(['%PDF'], { type: 'application/pdf' }),
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(
+      fileResponse(new Blob(['%PDF'], { type: 'application/pdf' })),
     );
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
@@ -223,8 +223,8 @@ describe('DocumentsPage', () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(doc(hana, 'Scan', '11506-3'));
     });
-    vi.spyOn(medplum, 'download').mockResolvedValue(
-      new Blob(['<html><body>Settings</body></html>'], { type: 'text/html' }),
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(
+      fileResponse(new Blob(['<html><body>Settings</body></html>'], { type: 'text/html' })),
     );
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
@@ -257,8 +257,8 @@ describe('DocumentsPage', () => {
       <a href="https://clinic.test/plan" target="_top">Clinic</a><a href="/portal">Portal</a>
       <table><tr><td colspan="2">Temp</td></tr></table></body></html>`;
     const download = vi
-      .spyOn(medplum, 'download')
-      .mockResolvedValue(new Blob([page], { type: 'text/html' }));
+      .spyOn(medplum, 'downloadResponse')
+      .mockResolvedValue(fileResponse(new Blob([page], { type: 'text/html' })));
     const created: Blob[] = [];
     URL.createObjectURL = (blob: Blob) => {
       created.push(blob);
@@ -328,19 +328,33 @@ describe('DocumentsPage', () => {
         }),
       );
     });
-    const download = vi.spyOn(medplum, 'download');
+    const download = vi.spyOn(medplum, 'downloadResponse');
     expect(await screen.findByText(/No file included/)).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Open Visit note' }));
     expect(await screen.findByText(/did not include its file/)).toBeDefined();
     expect(download).not.toHaveBeenCalled();
   }, 20_000);
 
+  it('never shows an error page as if it were the document', async () => {
+    const { medplum, user } = await setup(async (m, hana) => {
+      const content = [{ attachment: { url: 'Binary/note', contentType: 'text/html' } }];
+      await m.createResource(doc(hana, 'Visit note', '11506-3', { content }));
+    });
+    const page = new Blob(['Cannot GET //storage/1'], { type: 'text/html' });
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(fileResponse(page, 404));
+
+    await user.click(await screen.findByRole('button', { name: 'Open Visit note' }));
+    expect(await screen.findByText(/could not open this file/)).toBeDefined();
+    expect(screen.queryByText(/Cannot GET/)).toBeNull();
+    expect(screen.queryByText('Download a copy')).toBeNull();
+  }, 20_000);
+
   it('goes back to the list with Back', async () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(doc(hana, 'Scan', '11506-3'));
     });
-    vi.spyOn(medplum, 'download').mockResolvedValue(
-      new Blob(['%PDF'], { type: 'application/pdf' }),
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(
+      fileResponse(new Blob(['%PDF'], { type: 'application/pdf' })),
     );
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
@@ -358,8 +372,8 @@ describe('DocumentsPage', () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(doc(hana, 'Scan', '11506-3'));
     });
-    vi.spyOn(medplum, 'download').mockResolvedValue(
-      new Blob(['%PDF'], { type: 'application/pdf' }),
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(
+      fileResponse(new Blob(['%PDF'], { type: 'application/pdf' })),
     );
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
@@ -392,8 +406,8 @@ describe('DocumentsPage', () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(doc(hana, 'Wrong child', '11506-3'));
     });
-    vi.spyOn(medplum, 'download').mockResolvedValue(
-      new Blob(['%PDF'], { type: 'application/pdf' }),
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(
+      fileResponse(new Blob(['%PDF'], { type: 'application/pdf' })),
     );
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
@@ -416,8 +430,8 @@ describe('DocumentsPage', () => {
         }),
       );
     });
-    vi.spyOn(medplum, 'download').mockResolvedValue(
-      new Blob(['%PDF'], { type: 'application/pdf' }),
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(
+      fileResponse(new Blob(['%PDF'], { type: 'application/pdf' })),
     );
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();

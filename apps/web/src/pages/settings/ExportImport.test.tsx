@@ -22,7 +22,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MembersProvider } from '../../members/MembersContext.tsx';
-import { renderWithProviders } from '../../test-utils.tsx';
+import { fileResponse, renderWithProviders } from '../../test-utils.tsx';
 import { exportRecords } from '../../transfer/export-records.ts';
 import { saveFile } from '../../transfer/files.ts';
 import { importRecords } from '../../transfer/import-records.ts';
@@ -86,7 +86,9 @@ async function household() {
       { attachment: { url: 'Binary/scan', contentType: 'application/pdf', title: 'scan.pdf' } },
     ],
   });
-  vi.spyOn(medplum, 'download').mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }));
+  vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(
+    fileResponse(new Blob(['%PDF'], { type: 'application/pdf' })),
+  );
   return { medplum, jane };
 }
 
@@ -227,7 +229,14 @@ describe('Export and import', () => {
 
   it('exports nothing if a document cannot be read', async () => {
     const { medplum, jane } = await household();
-    vi.spyOn(medplum, 'download').mockRejectedValue(new Error('offline'));
+    vi.spyOn(medplum, 'downloadResponse').mockRejectedValue(new Error('offline'));
+    await expect(exportRecords(medplum, [jane])).rejects.toThrow(/scan\.pdf/);
+  });
+
+  it('exports nothing if the server answers with an error page instead of the file', async () => {
+    const { medplum, jane } = await household();
+    const page = new Blob(['Cannot GET //storage/1'], { type: 'text/plain' });
+    vi.spyOn(medplum, 'downloadResponse').mockResolvedValue(fileResponse(page, 404));
     await expect(exportRecords(medplum, [jane])).rejects.toThrow(/scan\.pdf/);
   });
 

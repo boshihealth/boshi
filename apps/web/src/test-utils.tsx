@@ -63,3 +63,11 @@ export function renderMemberPage(
     { medplum: options.medplum, url: `/members/${options.memberId}/page` },
   );
 }
+
+/** What Medplum answers when a stored file is read; give a status for an error page instead. */
+export function fileResponse(blob: Blob, status = 200): Response {
+  const response = new Response(null, { status });
+  // jsdom's Blob isn't the one Response accepts, so hand it over as it is.
+  response.blob = () => Promise.resolve(blob);
+  return response;
+}

@@ -26,7 +26,43 @@ Everything is set in `deploy/.env`; `.env.example` explains each value. Prefer `
 
 If port 8105, 8103 or 3000 is already used on your computer, set `BOSHI_WEB_PORT`, `BOSHI_SERVER_PORT` or `BOSHI_APP_PORT` (and the matching `BOSHI_WEB_ORIGIN` / `BOSHI_SERVER_ORIGIN` / `BOSHI_APP_ORIGIN`).
 
-Browsers only need one address: `BOSHI_WEB_ORIGIN`. To reach Boshi from other devices on your network, set it to the address you type in the browser, and `BOSHI_BIND_ADDRESS=0.0.0.0`. Through an SSH tunnel, forward that one port (8105). Only do this on a network you trust (behind a firewall or VPN); HTTPS setup comes later.
+Browsers only need one address: `BOSHI_WEB_ORIGIN`. To reach Boshi from other devices on your network, set it to the address you type in the browser, and `BOSHI_BIND_ADDRESS=0.0.0.0`. Through an SSH tunnel, forward that one port (8105). Only do this on a network you trust (behind a firewall or VPN), and prefer [HTTPS](#https), which needs neither the tunnel nor `0.0.0.0`.
+
+## HTTPS
+
+Over plain `http`, anyone on the same network can read what your devices and Boshi send each other. Patient portals also require it for real records. Boshi doesn't make certificates itself: something in front of it does, and passes requests on to port 8105.
+
+Boshi is meant for your home network or a VPN. Don't open it to the internet.
+
+### With Tailscale
+
+[Tailscale](https://tailscale.com) is a VPN for your own devices. Its `serve` command gives this computer an `https://` address that only your devices can reach, and renews the certificate for you. Every device that opens Boshi needs the Tailscale app, signed in to your tailnet (your private Tailscale network).
+
+1. In Tailscale's admin console, on the **DNS** page, turn on **MagicDNS** and **HTTPS Certificates**. The address of any computer you get a certificate for (here, only the one running Boshi) is then listed publicly and for good, so rename it first if its name says something private. The list shows only the name; it gives nobody access.
+2. Check that nothing is served yet, then turn it on. It stays on after a restart.
+
+   ```sh
+   tailscale serve status
+   sudo tailscale serve --bg 8105
+   ```
+
+   It prints your address, like `https://<computer>.<tailnet>.ts.net`. If `status` showed something already on port 443, add `--https=8443`; your address then ends in `:8443`.
+
+3. In `deploy/.env`, set `BOSHI_WEB_ORIGIN` to that address, with no `/` at the end. Leave `BOSHI_BIND_ADDRESS` at `127.0.0.1`, so the only way in is through Tailscale.
+4. `cd deploy && docker compose up -d --build`, then open the new address and sign in again.
+5. If you use patient portals, add `<BOSHI_WEB_ORIGIN>/api/connector/callback` to the redirect addresses of your app at <https://fhir.epic.com>.
+
+To turn it off, run `sudo tailscale serve --https=443 off` (or your port) and set `BOSHI_WEB_ORIGIN` back. Never use `tailscale funnel` for Boshi: it opens the address to the whole internet.
+
+### With your own domain name
+
+Any reverse proxy with a certificate works, such as [Caddy](https://caddyserver.com). Point it at port 8105 and set `BOSHI_WEB_ORIGIN` to its address. It must keep the `Host` header (with the port, if there is one) and set `X-Forwarded-Proto: https`, or documents won't open; Caddy does both by default. To get a certificate without opening Boshi to the internet, use your DNS provider's "DNS challenge", and point the name at the computer's home or VPN address.
+
+### Good to know
+
+- **Documents won't open?** Check that `BOSHI_WEB_ORIGIN` has no `/` at the end, then run `docker compose up -d` again.
+- **One address at a time.** Once `BOSHI_WEB_ORIGIN` is the `https` address, documents and portal sign-in don't work through the old one (`http://localhost:8105`, SSH tunnels). Use the new address on every device, and make new invite links: earlier ones point at the old address.
+- **Sign-in limits are shared.** Behind a proxy, Medplum sees every device as one address, so many sign-in attempts on one device can briefly block sign-in on the others.
 
 ## Web app
 
