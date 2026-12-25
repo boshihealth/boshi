@@ -15,4 +15,13 @@ describe('chart scale', () => {
     expect(ticks[0]).toBe(min);
     expect(ticks.at(-1)).toBe(max);
   });
+
+  it('follows small values when asked, and stays at or above zero', () => {
+    const { min, max } = yScale([0.02, 0.05], 0.01);
+    expect(min).toBeGreaterThanOrEqual(0);
+    expect(min).toBeLessThan(0.02);
+    expect(max).toBeLessThan(0.1);
+    expect(yScale([0.5]).min).toBe(0);
+    expect(yScale([-1, 2]).min).toBeLessThan(-1);
+  });
 });

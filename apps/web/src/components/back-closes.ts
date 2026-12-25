@@ -48,6 +48,9 @@ window.addEventListener('popstate', () => {
   settle();
 });
 
+/** Whether any pop-up is open. */
+export const isPopupOpen = (): boolean => open.length > 0;
+
 /** Makes Back close a pop-up while it is open. */
 export function useBackCloses(opened: boolean, onClose: () => void): void {
   const latest = useRef(onClose);

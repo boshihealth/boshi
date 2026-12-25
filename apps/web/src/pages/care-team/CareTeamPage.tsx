@@ -30,6 +30,7 @@ import {
   IconUserPlus,
 } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
+import { useFreshKey } from '../../components/keep-fresh.ts';
 import { Modal } from '../../components/Popup.tsx';
 import {
   alsoSeesLabel,
@@ -121,6 +122,7 @@ export function CareTeamPage() {
   const [data, setData] = useState<PageData>();
   const [error, setError] = useState<string>();
   const [refreshKey, setRefreshKey] = useState(0);
+  const freshKey = useFreshKey();
   const [dialog, setDialog] = useState<Dialog>();
   const [busy, setBusy] = useState(false);
   const [alsoFromHousehold, setAlsoFromHousehold] = useState(false);
@@ -154,7 +156,7 @@ export function CareTeamPage() {
     return () => {
       cancelled = true;
     };
-  }, [medplum, memberId, firstName, refreshKey]);
+  }, [medplum, memberId, firstName, refreshKey, freshKey]);
 
   const reload = () => {
     setDialog(undefined);

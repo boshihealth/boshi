@@ -20,7 +20,7 @@ import type {
   VisionPrescription,
 } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
-import { isHidden, visitKind, type SavedVisit } from '@boshi/forms';
+import { isHidden, isKeptSeparate, visitKind, type SavedVisit } from '@boshi/forms';
 import { useState } from 'react';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { ageInYears, formatBirthDate, memberDisplayName } from '../../household.ts';
@@ -41,11 +41,12 @@ import {
   visitsFrom,
   type RecordItem,
 } from '../../member/records.ts';
+import { recordsOf, withoutCopies } from '../../member/same-record.ts';
 import { useCurrentMember } from '../../members/MemberRoute.tsx';
 import { useMembers } from '../../members/MembersContext.tsx';
 import { type Loaded, useMemberRecord } from '../member/useMemberRecord.ts';
 import { VisionPrescriptionModal } from '../member/VisionPrescriptionModal.tsx';
-import { hideEntry, removeEntry, unhideEntry } from './edit.ts';
+import { hideEntry, removeEntry, setSeparate, unhideEntry } from './edit.ts';
 import { EditMemberModal } from './EditMemberModal.tsx';
 import { RecordDetails, type RecordActions } from './RecordDetails.tsx';
 import {
@@ -101,6 +102,9 @@ function editingAs<T extends Resource>(form: OpenForm, type: T['resourceType']):
   return form.editing?.resourceType === type ? (form.editing as T) : undefined;
 }
 
+/** Items in summary order, with what several sources report as one entry. */
+const listed = (items: RecordItem[]) => sortForSummary(withoutCopies(items));
+
 /**
  * The items of a list that loaded, in summary order; mistakes (entered in error) left out and
  * hidden ones marked, so the section folds them away.
@@ -111,7 +115,7 @@ function itemsOf<T extends Resource>(
   keep: (r: T) => boolean = () => true,
 ) {
   return loaded.ok
-    ? sortForSummary(
+    ? listed(
         loaded.items
           .filter((r) => !isMistake(r) && keep(r))
           .map((r) => (isHidden(r) ? { ...toItem(r), hidden: true } : toItem(r))),
@@ -128,6 +132,8 @@ export function SummaryPage() {
   const { record, error, reload } = useMemberRecord(member.id);
   const [form, setForm] = useState<OpenForm>();
   const [details, setDetails] = useState<RecordItem>();
+  /** One source's copy of the entry in `details`, open on top of it. */
+  const [copy, setCopy] = useState<RecordItem>();
   const [editingMember, setEditingMember] = useState(false);
   const { refresh: refreshMembers } = useMembers();
 
@@ -230,21 +236,22 @@ export function SummaryPage() {
   const visitOf = (form: OpenForm) =>
     visits.find((v) => form.editing && v.encounter.id === form.editing.id);
 
+  const closeDetails = () => {
+    setCopy(undefined);
+    setDetails(undefined);
+  };
+  const done = (message: string) => {
+    notifications.show({ message });
+    closeDetails();
+    reload();
+  };
   /** Edit and remove what the family entered; hide what a portal or a file sent. */
-  const actionsFor = (item: RecordItem): RecordActions => {
-    const resource = item.resource;
-    if (!resource?.id) {
-      return {};
-    }
-    const done = (message: string) => {
-      notifications.show({ message });
-      setDetails(undefined);
-      reload();
-    };
-    if (isHidden(resource)) {
+  const changesFor = (item: RecordItem, resource: Resource): RecordActions => {
+    // An entry with copies is hidden only when all of them are.
+    if (item.hidden ?? isHidden(resource)) {
       return {
         onUnhide: async () => {
-          await unhideEntry(medplum, resource);
+          await unhideEntry(medplum, recordsOf(item));
           done(`${item.title} is back in the summary.`);
         },
       };
@@ -252,7 +259,7 @@ export function SummaryPage() {
     if (!isFamilyEntered(resource)) {
       return {
         onHide: async () => {
-          await hideEntry(medplum, resource);
+          await hideEntry(medplum, recordsOf(item));
           done(`Hid ${item.title}.`);
         },
       };
@@ -262,7 +269,7 @@ export function SummaryPage() {
       ...(name
         ? {
             onEdit: () => {
-              setDetails(undefined);
+              closeDetails();
               setForm({ name, editing: resource });
             },
           }
@@ -273,6 +280,35 @@ export function SummaryPage() {
       },
     };
   };
+  const actionsFor = (item: RecordItem): RecordActions => {
+    const { resource } = item;
+    if (!resource?.id) {
+      return {};
+    }
+    return {
+      ...changesFor(item, resource),
+      onOpenCopy: setCopy,
+      onSeparate: async (other) => {
+        if (other.resource) {
+          await setSeparate(medplum, other.resource, true);
+          done('These are now listed separately.');
+        }
+      },
+      ...(isKeptSeparate(resource)
+        ? {
+            onRejoin: async () => {
+              await setSeparate(medplum, resource, false);
+              done(`${item.title} can be matched with other sources again.`);
+            },
+          }
+        : {}),
+    };
+  };
+  /** One source's copy: hiding is for the whole entry, so only the family's own can change here. */
+  const copyActionsFor = ({ resource, ...item }: RecordItem): RecordActions =>
+    resource?.id && isFamilyEntered(resource) && !item.hidden
+      ? changesFor({ ...item, resource }, resource)
+      : {};
   const formProps: RecordFormProps = {
     patient: record.patient,
     firstName,
@@ -354,7 +390,7 @@ export function SummaryPage() {
           icon={IconStethoscope}
           addLabel="Add visit"
           onAdd={open('visit')}
-          items={sortForSummary(
+          items={listed(
             visits.map((v) =>
               isHidden(v.encounter) ? { ...visitItem(v), hidden: true } : visitItem(v),
             ),
@@ -377,6 +413,17 @@ export function SummaryPage() {
           {...actionsFor(details)}
           onClose={() => {
             setDetails(undefined);
+          }}
+        />
+      )}
+      {details && copy && (
+        <RecordDetails
+          key={`copy-${copy.id}`}
+          item={copy}
+          firstName={firstName}
+          {...copyActionsFor(copy)}
+          onClose={() => {
+            setCopy(undefined);
           }}
         />
       )}

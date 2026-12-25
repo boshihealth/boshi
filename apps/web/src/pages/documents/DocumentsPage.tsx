@@ -20,9 +20,14 @@ import { useMedplum } from '@medplum/react-hooks';
 import { IconFileText, IconFolderOpen, IconSearch, IconUpload } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useMemo, useState } from 'react';
+import { useFreshKey } from '../../components/keep-fresh.ts';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
+import { reportEntries } from '../../logs/lab-reports.ts';
+import { LabReportModal } from '../../logs/LabReportModal.tsx';
+import { countText, type LabPanel } from '../../logs/labs.ts';
+import { useLabs } from '../../logs/useLabs.ts';
 import {
   documentTypesPresent,
   bestAttachment,
@@ -35,7 +40,7 @@ import {
   removedDocument,
   type TimelineEntry,
 } from '../../member/documents.ts';
-import { formatRecordDate } from '../../member/records.ts';
+import { describeSource, formatRecordDate } from '../../member/records.ts';
 import { useCurrentMember } from '../../members/MemberRoute.tsx';
 import { surfaces } from '../../theme.ts';
 import { DocumentViewer } from '../member/DocumentViewer.tsx';
@@ -55,6 +60,7 @@ export function DocumentsPage() {
   const firstName = member.name?.[0]?.given?.[0] ?? memberDisplayName(member);
   const [loaded, setLoaded] = useState<{ memberId: string; state: Loaded }>();
   const [refreshKey, setRefreshKey] = useState(0);
+  const freshKey = useFreshKey();
   const [query, setQuery] = useState('');
   const [type, setType] = useState('all');
   const [showOlder, setShowOlder] = useState(false);
@@ -84,13 +90,27 @@ export function DocumentsPage() {
     return () => {
       cancelled = true;
     };
-  }, [medplum, memberId, refreshKey]);
+  }, [medplum, memberId, refreshKey, freshKey]);
 
   // Ignore a list that belongs to the member shown before.
   const state: Loaded = loaded?.memberId === memberId ? loaded.state : LOADING;
+  // Test reports from a portal are listed too, though they are another kind of record.
+  const labs = useLabs(memberId);
+  const reports = useMemo(
+    () =>
+      new Map(
+        labs.status === 'ready'
+          ? reportEntries(labs.reports, labs.observations).map((r) => [r.doc.id ?? '', r])
+          : [],
+      ),
+    [labs],
+  );
   const docs = useMemo(
-    () => (state.status === 'ready' ? state.docs.filter(isListedDocument) : []),
-    [state],
+    () =>
+      state.status === 'ready'
+        ? [...state.docs.filter(isListedDocument), ...[...reports.values()].map((r) => r.doc)]
+        : [],
+    [state, reports],
   );
   const types = useMemo(
     () => documentTypesPresent(showOlder ? docs : docs.filter(isCurrentDocument)),
@@ -101,10 +121,17 @@ export function DocumentsPage() {
     query,
     type: activeType === 'all' ? undefined : activeType,
     showOlder,
+  }).map((entry) => {
+    const report = reports.get(entry.id);
+    // Without a file, what is in the report is its results.
+    return report && !hasFile(report.doc)
+      ? { ...entry, detail: [...report.panel.from, reportContents(report.panel)].join(' · ') }
+      : entry;
   });
   const olderCount = docs.filter((d) => !isCurrentDocument(d)).length;
   const filtering = query.trim() !== '' || activeType !== 'all';
   const open = openId ? docs.find((d) => d.id === openId) : undefined;
+  const openReport = openId ? reports.get(openId) : undefined;
   const openDocument = (id: string) => {
     setStep('view');
     setOpenId(id);
@@ -145,14 +172,21 @@ export function DocumentsPage() {
         }
       />
 
-      {state.status === 'loading' && <Loader />}
+      {(state.status === 'loading' ||
+        (state.status === 'ready' && docs.length === 0 && labs.status === 'loading')) && <Loader />}
       {state.status === 'error' && (
         <Alert color="red">
           We couldn't load {firstName}'s documents. Check your connection and try again.
         </Alert>
       )}
 
-      {state.status === 'ready' && docs.length === 0 && (
+      {labs.status === 'error' && state.status === 'ready' && (
+        <Alert color="red">
+          We couldn't load {firstName}'s test reports, so they are missing from this list.
+        </Alert>
+      )}
+
+      {state.status === 'ready' && labs.status !== 'loading' && docs.length === 0 && (
         <EmptyState firstName={firstName} onUpload={openUpload} />
       )}
 
@@ -266,7 +300,23 @@ export function DocumentsPage() {
           }}
         />
       )}
-      {open && step === 'view' && (
+      {openReport && !hasFile(openReport.doc) && (
+        <LabReportModal
+          panel={openReport.panel}
+          source={describeSource(openReport.doc.meta?.source)}
+          onClose={closeDocument}
+        />
+      )}
+      {openReport && hasFile(openReport.doc) && (
+        <DocumentViewer
+          key={openReport.doc.id}
+          doc={openReport.doc}
+          report
+          memberName={memberDisplayName(member)}
+          onClose={closeDocument}
+        />
+      )}
+      {open && !openReport && step === 'view' && (
         <DocumentViewer
           key={open.id}
           doc={open}
@@ -290,7 +340,12 @@ export function DocumentsPage() {
             setStep('view');
             setLoaded({
               memberId,
-              state: { status: 'ready', docs: docs.map((d) => (d.id === saved.id ? saved : d)) },
+              state: {
+                status: 'ready',
+                docs: docs
+                  .filter((d) => !reports.has(d.id ?? ''))
+                  .map((d) => (d.id === saved.id ? saved : d)),
+              },
             });
             setRefreshKey((k) => k + 1);
           }}
@@ -314,6 +369,10 @@ export function DocumentsPage() {
     </Stack>
   );
 }
+
+/** What there is to read in a report that came without a file. */
+const reportContents = (panel: LabPanel) =>
+  panel.results.length > 0 ? countText(panel.results) : 'Conclusion only';
 
 function EmptyState({ firstName, onUpload }: { firstName: string; onUpload: () => void }) {
   return (

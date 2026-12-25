@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Divider, Group, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Divider, Group, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconEye, IconEyeOff, IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -13,6 +13,11 @@ export interface RecordActions {
   onHide?: (() => Promise<void>) | undefined;
   /** Hidden records: put back in the summary. Needs no confirmation. */
   onUnhide?: (() => Promise<void>) | undefined;
+  /** An entry with copies from other sources: look at one, or say it isn't the same. */
+  onOpenCopy?: ((copy: RecordItem) => void) | undefined;
+  onSeparate?: ((copy: RecordItem) => Promise<void>) | undefined;
+  /** A record the family listed on its own: let it be matched again. */
+  onRejoin?: (() => Promise<void>) | undefined;
 }
 
 interface RecordDetailsProps extends RecordActions {
@@ -31,6 +36,9 @@ export function RecordDetails({
   onRemove,
   onHide,
   onUnhide,
+  onOpenCopy,
+  onSeparate,
+  onRejoin,
 }: RecordDetailsProps) {
   const phone = useMediaQuery('(max-width: 36em)');
   const updated = formatRecordDate(item.updated);
@@ -84,8 +92,13 @@ export function RecordDetails({
             </Text>
           )}
         </Stack>
+        {item.copies && item.copies.length > 0 && (
+          <Copies copies={item.copies} onOpenCopy={onOpenCopy} onSeparate={onSeparate} />
+        )}
+        {onRejoin && <Rejoin onRejoin={onRejoin} />}
         <DetailActions
           title={item.title}
+          copies={item.copies ?? []}
           firstName={firstName}
           onEdit={onEdit}
           onRemove={onRemove}
@@ -97,18 +110,115 @@ export function RecordDetails({
   );
 }
 
+const SAVE_FAILED = "We couldn't save that. Check your connection and try again.";
+
+/** The same record as other sources have it. */
+function Copies({
+  copies,
+  onOpenCopy,
+  onSeparate,
+}: { copies: RecordItem[] } & Pick<RecordActions, 'onOpenCopy' | 'onSeparate'>) {
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState(false);
+  return (
+    <Stack gap="xs">
+      <Text size="xs" c="dimmed" fw={600}>
+        Also reported by
+      </Text>
+      {copies.map((copy) => (
+        <Group key={copy.id} justify="space-between" wrap="nowrap" gap="sm">
+          <Stack gap={0} align="flex-start" style={{ minWidth: 0 }}>
+            <Anchor
+              component="button"
+              type="button"
+              ta="left"
+              onClick={() => {
+                onOpenCopy?.(copy);
+              }}
+            >
+              {copy.source ?? 'Another source'}
+            </Anchor>
+            <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+              {[copy.title, copy.detail, copy.hidden && 'Hidden'].filter(Boolean).join(' · ')}
+            </Text>
+          </Stack>
+          {onSeparate && (
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              style={{ flexShrink: 0 }}
+              loading={busy === copy.id}
+              disabled={busy !== undefined && busy !== copy.id}
+              onClick={() => {
+                setBusy(copy.id);
+                setError(false);
+                onSeparate(copy).catch(() => {
+                  setError(true);
+                  setBusy(undefined);
+                });
+              }}
+            >
+              Not the same
+            </Button>
+          )}
+        </Group>
+      ))}
+      {error && (
+        <Text size="sm" c="red">
+          {SAVE_FAILED}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+/** Undoes "Not the same". */
+function Rejoin({ onRejoin }: { onRejoin: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  return (
+    <Stack gap={4} align="flex-start">
+      <Text size="sm" c="dimmed">
+        You said this isn't the same as a similar record from another source, so it's listed on its
+        own.
+      </Text>
+      {error && (
+        <Text size="sm" c="red">
+          {SAVE_FAILED}
+        </Text>
+      )}
+      <Button
+        variant="subtle"
+        size="compact-sm"
+        loading={busy}
+        onClick={() => {
+          setBusy(true);
+          setError(false);
+          onRejoin().catch(() => {
+            setError(true);
+            setBusy(false);
+          });
+        }}
+      >
+        Match it again
+      </Button>
+    </Stack>
+  );
+}
+
 /**
  * Edit and Remove for what the family entered; Hide for what a portal or file sent. Removing or
  * hiding asks first, in place, so the sheet never stacks another dialog on a phone.
  */
 function DetailActions({
   title,
+  copies,
   firstName,
   onEdit,
   onRemove,
   onHide,
   onUnhide,
-}: RecordActions & { title: string; firstName: string }) {
+}: RecordActions & { title: string; copies: RecordItem[]; firstName: string }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -147,6 +257,12 @@ function DetailActions({
     return null;
   }
   const removing = !!onRemove;
+  const gone = `It will no longer show in ${firstName}'s summary`;
+  const history = 'Boshi keeps its history, in case you need it later.';
+  const alone = removing ? `${gone}. ${history}` : `${gone}. The record stays as it was sent.`;
+  const withCopies = removing
+    ? `This removes only your family's own entry. What other sources reported stays in ${firstName}'s summary. ${history}`
+    : `${gone}, whichever source it came from. The records themselves stay as they are.`;
 
   async function confirm() {
     if (!action) {
@@ -171,11 +287,7 @@ function DetailActions({
         title={removing ? `Remove ${title}?` : `Hide ${title}?`}
       >
         <Stack gap="sm">
-          <Text size="sm">
-            {removing
-              ? `It will no longer show in ${firstName}'s summary. Boshi keeps its history, in case you need it later.`
-              : `It will no longer show in ${firstName}'s summary. The record stays as it was sent.`}
-          </Text>
+          <Text size="sm">{copies.length > 0 ? withCopies : alone}</Text>
           {error && (
             <Text size="sm" c="red">
               {error}

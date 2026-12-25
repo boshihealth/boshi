@@ -18,6 +18,7 @@ import type { Observation } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
+import { useFreshKey } from '../components/keep-fresh.ts';
 import { ConfirmRemoveModal } from '../components/ConfirmRemoveModal.tsx';
 import { formatDayTime } from '../home/dates.ts';
 import { LogMeasurementModal } from './LogMeasurementModal.tsx';
@@ -61,6 +62,7 @@ export function MeasurementSection({
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string>();
   const [reload, setReload] = useState(0);
+  const freshKey = useFreshKey();
   const [range, setRange] = useState<RangeValue>('30d');
   const [editing, setEditing] = useState<MeasurementPoint>();
   const [removing, setRemoving] = useState<MeasurementPoint>();
@@ -87,7 +89,7 @@ export function MeasurementSection({
     return () => {
       cancelled = true;
     };
-  }, [medplum, type, patientId, refreshKey, reload]);
+  }, [medplum, type, patientId, refreshKey, reload, freshKey]);
 
   if (error) {
     return <Alert color="red">{error}</Alert>;

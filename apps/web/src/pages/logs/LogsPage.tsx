@@ -1,8 +1,9 @@
-import { Button, Menu, Stack } from '@mantine/core';
+import { Button, Menu, Stack, Title } from '@mantine/core';
 import { IconChevronDown, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
+import { LabsSection } from '../../logs/LabsSection.tsx';
 import { LogMeasurementModal } from '../../logs/LogMeasurementModal.tsx';
 import { MeasurementSection } from '../../logs/MeasurementSection.tsx';
 import {
@@ -13,7 +14,7 @@ import {
 } from '../../logs/measurements.ts';
 import { useCurrentMember } from '../../members/MemberRoute.tsx';
 
-/** One member's measurements over time (weight for now), entered by hand. */
+/** One member's lab results, and their measurements over time (weight for now). */
 export function LogsPage() {
   const member = useCurrentMember();
   const patientId = member.id ?? '';
@@ -25,8 +26,8 @@ export function LogsPage() {
   return (
     <Stack gap="xl">
       <PageHeader
-        eyebrow="Measurements"
-        title="Health logs"
+        eyebrow="Over time"
+        title="Labs & Logs"
         description={memberDisplayName(member)}
         action={
           <Menu position="bottom-end" radius="lg" shadow="sm" width={200}>
@@ -54,22 +55,29 @@ export function LogsPage() {
           </Menu>
         }
       />
-      {MEASUREMENT_TYPES.map((t) => (
-        <MeasurementSection
-          key={`${t.id}-${patientId}`}
-          type={t}
-          patientId={patientId}
-          refreshKey={refreshKey}
-          unit={units[t.id] ?? readPreferredUnit(t)}
-          onUnitChange={(u) => {
-            storePreferredUnit(t, u);
-            setUnits((prev) => ({ ...prev, [t.id]: u }));
-          }}
-          onLog={() => {
-            setLogging(t);
-          }}
-        />
-      ))}
+      <Stack component="section" aria-label="Labs">
+        <Title order={2}>Labs</Title>
+        <LabsSection key={patientId} memberId={patientId} />
+      </Stack>
+      <Stack component="section" aria-label="Logs">
+        <Title order={2}>Logs</Title>
+        {MEASUREMENT_TYPES.map((t) => (
+          <MeasurementSection
+            key={`${t.id}-${patientId}`}
+            type={t}
+            patientId={patientId}
+            refreshKey={refreshKey}
+            unit={units[t.id] ?? readPreferredUnit(t)}
+            onUnitChange={(u) => {
+              storePreferredUnit(t, u);
+              setUnits((prev) => ({ ...prev, [t.id]: u }));
+            }}
+            onLog={() => {
+              setLogging(t);
+            }}
+          />
+        ))}
+      </Stack>
       {logging && (
         <LogMeasurementModal
           type={logging}

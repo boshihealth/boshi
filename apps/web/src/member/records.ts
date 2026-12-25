@@ -73,6 +73,8 @@ export interface RecordItem {
   eyes?: RecordFact[];
   /** The record itself (Summary items only), for editing or removing it. */
   resource?: Resource;
+  /** The same record as other sources have it (see same-record.ts). */
+  copies?: RecordItem[];
 }
 
 /** Plain-language names for plugins; anything else is shown capitalised. */

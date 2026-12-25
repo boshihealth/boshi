@@ -21,7 +21,7 @@ async function setup(weights: [number, string][] = []) {
     );
   }
   renderMemberPage(<LogsPage />, { medplum, memberId: jane.id });
-  await screen.findByRole('heading', { name: 'Health logs' });
+  await screen.findByRole('heading', { name: 'Labs & Logs' });
   return { medplum, jane, user: userEvent.setup() };
 }
 

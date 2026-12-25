@@ -483,6 +483,16 @@ export const US_CORE_BODY_WEIGHT_PROFILE =
 export const ALLERGY_END_DATE_EXTENSION_URL = `${BOSHI_FHIR_BASE}/StructureDefinition/allergy-end-date`;
 
 /**
+ * On a record the family said is not the same as one from another source that looks alike: always
+ * listed on its own. Like the hidden tag, it stays when a later sync updates the record.
+ */
+export const SEPARATE_TAG = {
+  system: `${BOSHI_FHIR_BASE}/CodeSystem/same-record`,
+  code: 'separate',
+  display: 'Not the same as records from other sources',
+} as const;
+
+/**
  * Tag the family puts on a record that came from a portal or an imported file to keep it off the
  * summary. The record itself is left as its source sent it (the family can't edit those).
  */

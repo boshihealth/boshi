@@ -1,5 +1,5 @@
 import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { afterAll, afterEach } from 'vitest';
 
 // Browser APIs Mantine uses that jsdom does not provide.
 Object.defineProperty(window, 'matchMedia', {
@@ -33,4 +33,10 @@ window.ResizeObserver = ResizeObserverStub;
 
 afterEach(() => {
   cleanup();
+});
+
+// Closing a pop-up tidies the browser history a moment later (back-closes.ts). Let that finish
+// before the page is taken away, or it fails the whole run.
+afterAll(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
 });

@@ -15,6 +15,7 @@ import type {
 } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useEffect, useState } from 'react';
+import { useFreshKey } from '../../components/keep-fresh.ts';
 
 /** A list that loaded, or the plain reason it did not. */
 export type Loaded<T> = { ok: true; items: T[] } | { ok: false; error: string };
@@ -106,6 +107,7 @@ export function useMemberRecord(id: string | undefined) {
   const [record, setRecord] = useState<MemberRecord>();
   const [error, setError] = useState<string>();
   const [refreshKey, setRefreshKey] = useState(0);
+  const freshKey = useFreshKey();
 
   useEffect(() => {
     if (!id) {
@@ -127,7 +129,7 @@ export function useMemberRecord(id: string | undefined) {
     return () => {
       cancelled = true;
     };
-  }, [medplum, id, refreshKey]);
+  }, [medplum, id, refreshKey, freshKey]);
 
   return {
     record: record?.patient.id === id ? record : undefined,

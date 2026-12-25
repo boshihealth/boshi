@@ -32,6 +32,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
+import { useKeepFresh } from './components/keep-fresh.ts';
 import { knownHouseholds } from './households/households.ts';
 import { SwitchHouseholdModal } from './households/SwitchHouseholdModal.tsx';
 import { memberDisplayName } from './household.ts';
@@ -55,7 +56,7 @@ const SECTIONS: readonly Section[] = [
   { label: 'Home', icon: IconHome, tab: 'home' },
   { label: 'Summary', icon: IconClipboardHeart, tab: 'summary' },
   { label: 'Documents', icon: IconFolder, tab: 'documents' },
-  { label: 'Logs', icon: IconChartLine, tab: 'logs' },
+  { label: 'Labs & Logs', icon: IconChartLine, tab: 'logs' },
   { label: 'Care Team', icon: IconStethoscope, tab: 'care-team' },
 ];
 
@@ -80,6 +81,7 @@ export function AppLayout() {
 }
 
 function Shell() {
+  useKeepFresh();
   const mobile = useMediaQuery('(max-width: 48em)');
   return (
     <AppShell
@@ -183,7 +185,13 @@ function TabBarButton({ section }: { section: Section }) {
       c={active ? 'plum.7' : 'dark.6'}
     >
       <Icon size={22} stroke={active ? 2.25 : 1.75} />
-      <Text size="xs" fw={600} c="inherit">
+      {/* A little smaller on the narrowest phones, so the longest name stays on one line. */}
+      <Text
+        fz="clamp(0.625rem, 3.2vw, 0.75rem)"
+        fw={600}
+        c="inherit"
+        style={{ whiteSpace: 'nowrap' }}
+      >
         {section.label}
       </Text>
     </UnstyledButton>

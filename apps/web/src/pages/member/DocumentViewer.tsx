@@ -17,6 +17,7 @@ import { notifications } from '@mantine/notifications';
 import { IconPencil, IconPrinter, IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '../../components/Popup.tsx';
+import { reportDocument } from '../../logs/lab-reports.ts';
 import { parseCda, type CdaDocument } from '../../member/ccda.ts';
 import {
   bestAttachment,
@@ -57,12 +58,15 @@ type ViewState =
  */
 export function DocumentViewer({
   doc,
+  report = false,
   memberName,
   onClose,
   onEdit,
   onRemove,
 }: {
   doc: DocumentReference;
+  /** `doc` was made from a test report (see lab-reports.ts), which is the record to read. */
+  report?: boolean;
   /** Whose document it is, for the top of a printed copy. */
   memberName: string;
   onClose: () => void;
@@ -100,9 +104,13 @@ export function DocumentViewer({
     let objectUrl: string | undefined;
     (async () => {
       // Read it again first: the file link Medplum gives out is signed and expires.
-      const fresh = doc.id
-        ? await medplum.readResource('DocumentReference', doc.id, { cache: 'no-cache' })
-        : doc;
+      const opts = { cache: 'no-cache' as const };
+      let fresh = doc;
+      if (doc.id) {
+        fresh = report
+          ? reportDocument(await medplum.readResource('DiagnosticReport', doc.id, opts))
+          : await medplum.readResource('DocumentReference', doc.id, opts);
+      }
       if (!hasFile(fresh)) {
         if (!run.cancelled) {
           setState({
@@ -165,7 +173,7 @@ export function DocumentViewer({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [medplum, doc]);
+  }, [medplum, doc, report]);
 
   const facts = [
     item.detail,

@@ -2,6 +2,7 @@ import { REMINDER_TASK_CODE } from '@boshi/fhir-model';
 import type { Appointment, Practitioner, Task } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useCallback, useEffect, useState } from 'react';
+import { useFreshKey } from '../components/keep-fresh.ts';
 import { toDateString } from './dates.ts';
 
 export interface HomeData {
@@ -27,6 +28,7 @@ export function useHomeData(): {
   const [data, setData] = useState<HomeData>();
   const [error, setError] = useState<string>();
   const [key, setKey] = useState(0);
+  const freshKey = useFreshKey();
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +74,7 @@ export function useHomeData(): {
     return () => {
       cancelled = true;
     };
-  }, [medplum, key]);
+  }, [medplum, key, freshKey]);
 
   const reload = useCallback(() => {
     setKey((k) => k + 1);

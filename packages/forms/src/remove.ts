@@ -1,5 +1,5 @@
-import { HIDDEN_TAG } from '@boshi/fhir-model';
-import type { Bundle, CodeableConcept, Resource } from '@medplum/fhirtypes';
+import { HIDDEN_TAG, SEPARATE_TAG } from '@boshi/fhir-model';
+import type { Bundle, CodeableConcept, Coding, Resource } from '@medplum/fhirtypes';
 import {
   authorProvenance,
   planRecord,
@@ -87,40 +87,42 @@ export function removalTransaction(
   };
 }
 
-/** Whether the family has hidden a record from the summary. */
-export function isHidden(resource: Resource): boolean {
-  return (
-    resource.meta?.tag?.some((t) => t.system === HIDDEN_TAG.system && t.code === HIDDEN_TAG.code) ??
-    false
-  );
+type Tag = typeof HIDDEN_TAG | typeof SEPARATE_TAG;
+
+const isTag = (tag: Tag) => (t: Coding) => t.system === tag.system && t.code === tag.code;
+
+const hasTag = (resource: Resource, tag: Tag) => resource.meta?.tag?.some(isTag(tag)) ?? false;
+
+/** Puts one of the family's own marks on records, or takes it off, leaving their content alone. */
+function tagTransaction(records: Resource[], tag: Tag, on: boolean): Bundle {
+  const entry = records.map((record) => {
+    const others = (record.meta?.tag ?? []).filter((t) => !isTag(tag)(t));
+    return planRecord(
+      { ...record, meta: { ...record.meta, tag: on ? [...others, tag] : others } },
+      { existing: { records: [record] } },
+      newUuid,
+    ).entry;
+  });
+  return { resourceType: 'Bundle', type: 'transaction', entry };
 }
+
+/** Whether the family has hidden a record from the summary. */
+export const isHidden = (resource: Resource): boolean => hasTag(resource, HIDDEN_TAG);
 
 /**
- * Hides a record that came from a portal or a file: tags it, leaving what its source sent as it
- * was (a later sync of the same record keeps its content authoritative). Pure: no I/O.
+ * Hides records from the summary: tags them, leaving what their source sent as it was (a later
+ * sync of the same record keeps its content authoritative). Pure: no I/O.
  */
-export function hideTransaction(record: Resource): Bundle {
-  const tag = [
-    ...(record.meta?.tag ?? []).filter((t) => t.system !== HIDDEN_TAG.system),
-    HIDDEN_TAG,
-  ];
-  const planned = planRecord(
-    { ...record, meta: { ...record.meta, tag } },
-    { existing: { records: [record] } },
-    newUuid,
-  );
-  return { resourceType: 'Bundle', type: 'transaction', entry: [planned.entry] };
-}
+export const hideTransaction = (...records: Resource[]): Bundle =>
+  tagTransaction(records, HIDDEN_TAG, true);
 
-/** Shows a hidden record in the summary again: removes the tag hiding it. Pure: no I/O. */
-export function unhideTransaction(record: Resource): Bundle {
-  const tag = (record.meta?.tag ?? []).filter(
-    (t) => !(t.system === HIDDEN_TAG.system && t.code === HIDDEN_TAG.code),
-  );
-  const planned = planRecord(
-    { ...record, meta: { ...record.meta, tag } },
-    { existing: { records: [record] } },
-    newUuid,
-  );
-  return { resourceType: 'Bundle', type: 'transaction', entry: [planned.entry] };
-}
+/** Shows hidden records in the summary again: removes the tag hiding them. Pure: no I/O. */
+export const unhideTransaction = (...records: Resource[]): Bundle =>
+  tagTransaction(records, HIDDEN_TAG, false);
+
+/** Whether the family said a record isn't the same as a look-alike from another source. */
+export const isKeptSeparate = (resource: Resource): boolean => hasTag(resource, SEPARATE_TAG);
+
+/** Lists a record on its own, or lets it be matched with other sources' again. Pure: no I/O. */
+export const separateTransaction = (record: Resource, separate: boolean): Bundle =>
+  tagTransaction([record], SEPARATE_TAG, separate);

@@ -20,6 +20,10 @@ interface TrendChartProps {
   /** Start and end of the visible time range; defaults to the points' own span. */
   from?: number;
   to?: number;
+  /** The least the y-axis covers, so a tiny change doesn't look big. */
+  minSpan?: number;
+  /** Leave the time of day out of the tooltip. */
+  dateOnly?: boolean;
 }
 
 const PAD = { top: 12, right: 12, bottom: 24, left: 44 };
@@ -37,11 +41,16 @@ export function niceStep(span: number, count = 3): number {
 }
 
 /** The y-axis range and gridline values for the values shown, padded so the line isn't on an edge. */
-export function yScale(values: readonly number[]): { min: number; max: number; ticks: number[] } {
+export function yScale(
+  values: readonly number[],
+  minSpan = 1,
+): { min: number; max: number; ticks: number[] } {
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  const step = niceStep(Math.max(hi - lo, Math.abs(hi) * 0.02, 1));
-  const min = Math.floor((lo - step / 2) / step) * step;
+  const step = niceStep(Math.max(hi - lo, Math.abs(hi) * 0.02, minSpan));
+  const padded = Math.floor((lo - step / 2) / step) * step;
+  // Don't show room below zero for something that is never negative.
+  const min = lo >= 0 ? Math.max(padded, 0) : padded;
   const max = Math.ceil((hi + step / 2) / step) * step;
   const ticks: number[] = [];
   for (let v = min; v <= max + step / 1000; v += step) {
@@ -63,6 +72,8 @@ export function TrendChart({
   height = 200,
   from,
   to,
+  minSpan,
+  dateOnly = false,
 }: TrendChartProps) {
   const { ref, width } = useElementSize();
   const [active, setActive] = useState<number>();
@@ -75,7 +86,13 @@ export function TrendChart({
 
   const t0 = Math.min(from ?? first.time, first.time);
   const t1 = Math.max(to ?? last.time, last.time);
-  const { min, max, ticks } = yScale(points.map((p) => p.value));
+  const { min, max, ticks } = yScale(
+    points.map((p) => p.value),
+    minSpan,
+  );
+  // Gridlines closer together than the values' own decimals need more of them.
+  const step = (ticks[1] ?? 1) - (ticks[0] ?? 0);
+  const tickDecimals = Math.max(decimals, Math.ceil(-Math.log10(step) - 1e-9));
   const plotW = Math.max(width - PAD.left - PAD.right, 1);
   const plotH = height - PAD.top - PAD.bottom;
   const x = (t: number) => PAD.left + (t1 === t0 ? plotW / 2 : ((t - t0) / (t1 - t0)) * plotW);
@@ -140,7 +157,7 @@ export function TrendChart({
                 fill={surfaces.mutedText}
                 fontFamily="var(--mantine-font-family-monospace)"
               >
-                {v.toFixed(Number.isInteger(v) ? 0 : decimals)}
+                {v.toFixed(Number.isInteger(v) ? 0 : tickDecimals)}
               </text>
             </g>
           ))}
@@ -209,7 +226,8 @@ export function TrendChart({
             {hovered.value.toFixed(decimals)} {unitLabel}
           </Text>
           <Text size="xs" c="dimmed">
-            {formatFullDate(new Date(hovered.time))}, {formatTime(new Date(hovered.time))}
+            {formatFullDate(new Date(hovered.time))}
+            {!dateOnly && `, ${formatTime(new Date(hovered.time))}`}
           </Text>
         </Paper>
       )}

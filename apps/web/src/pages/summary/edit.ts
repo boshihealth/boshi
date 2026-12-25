@@ -2,6 +2,7 @@ import {
   hideTransaction,
   visitKind,
   removalTransaction,
+  separateTransaction,
   unhideTransaction,
   type Author,
   type ExistingRecords,
@@ -104,14 +105,25 @@ export async function removeEntry(medplum: MedplumClient, record: Resource): Pro
   );
 }
 
-/** Hides a record from a portal or a file from the summary, leaving its content as sent. */
-export async function hideEntry(medplum: MedplumClient, record: Resource): Promise<void> {
-  const fresh = await medplum.readResource(record.resourceType, record.id ?? '', NO_CACHE);
-  await medplum.executeBatch(hideTransaction(fresh));
+const readFresh = (medplum: MedplumClient, records: Resource[]) =>
+  Promise.all(records.map((r) => medplum.readResource(r.resourceType, r.id ?? '', NO_CACHE)));
+
+/** Hides an entry, every copy of it, from the summary, leaving what each says as it is. */
+export async function hideEntry(medplum: MedplumClient, records: Resource[]): Promise<void> {
+  await medplum.executeBatch(hideTransaction(...(await readFresh(medplum, records))));
 }
 
-/** Shows a hidden record in the summary again. */
-export async function unhideEntry(medplum: MedplumClient, record: Resource): Promise<void> {
+/** Shows a hidden entry in the summary again. */
+export async function unhideEntry(medplum: MedplumClient, records: Resource[]): Promise<void> {
+  await medplum.executeBatch(unhideTransaction(...(await readFresh(medplum, records))));
+}
+
+/** Lists a record on its own, or lets it be matched with other sources' copies again. */
+export async function setSeparate(
+  medplum: MedplumClient,
+  record: Resource,
+  separate: boolean,
+): Promise<void> {
   const fresh = await medplum.readResource(record.resourceType, record.id ?? '', NO_CACHE);
-  await medplum.executeBatch(unhideTransaction(fresh));
+  await medplum.executeBatch(separateTransaction(fresh, separate));
 }

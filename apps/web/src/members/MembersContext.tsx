@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useFreshKey } from '../components/keep-fresh.ts';
 import { memberDisplayName } from '../household.ts';
 
 /** The member tabs, in the order the navigation shows them. Home is family-wide and not one of them. */
@@ -54,6 +55,7 @@ export function MembersProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = useState<Patient[]>();
   const [error, setError] = useState<string>();
   const [refreshKey, setRefreshKey] = useState(0);
+  const freshKey = useFreshKey();
   const [stored, setStored] = useState(() => readStored(key));
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export function MembersProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [medplum, refreshKey]);
+  }, [medplum, refreshKey, freshKey]);
 
   const refresh = useCallback(() => {
     setRefreshKey((k) => k + 1);
