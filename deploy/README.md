@@ -93,8 +93,38 @@ Nothing is sent yet: Boshi has no collector so far, and only stores the househol
 
 ## Upgrading
 
-Don't change the image versions by hand: Medplum must be upgraded one minor version at a time, waiting for database migrations in between. New versions arrive as Boshi releases; a `boshi update` command will automate the steps.
+Don't change the image versions by hand: Medplum must be upgraded one minor version at a time, waiting for database migrations in between. New versions arrive as Boshi releases; a `boshi update` command will automate the steps. [Back up](#back-up) first.
 
 ## Your data
 
-Two Docker volumes hold everything: `boshi_postgres-data` (the health record) and `boshi_binary-data` (uploaded files). `docker compose down` keeps them; `docker compose down -v` **deletes them**. Back both up before any upgrade.
+Three Docker volumes hold everything: `boshi_postgres-data` (the health records), `boshi_binary-data` (uploaded files) and `boshi_connector-data` (portal connections). `docker compose down` keeps them; `docker compose down -v` **deletes them**.
+
+### Back up
+
+```sh
+bash deploy/scripts/backup.sh                  # saves to ~/boshi-backups
+bash deploy/scripts/backup.sh /path/to/folder  # or anywhere else
+```
+
+This saves all three, plus your settings (`deploy/.env`), in a new dated folder, and checks that it can be read back. Boshi keeps running. Do it before every upgrade, and regularly in between.
+
+- **Keep it private.** It holds your family's health records and every Boshi password, and it is **not encrypted**. Put it on an encrypted disk, or encrypt the folder yourself.
+- **Keep a copy off this computer,** or a broken disk takes the backup with it.
+- **To back up every night,** run `crontab -e` and add a line like this one, with your own paths. Old backups are never deleted for you, so clear them out now and then.
+
+  ```
+  15 3 * * * bash /path/to/boshi/deploy/scripts/backup.sh /path/to/folder
+  ```
+
+### Restore
+
+```sh
+bash deploy/scripts/restore.sh ~/boshi-backups/boshi-backup-<date>-<time>
+```
+
+This **replaces everything Boshi has now**. It checks the backup, asks you to type `restore`, and saves a backup of the current data to `~/boshi-backups` before it changes anything. Boshi is off for a few minutes. If the backup fails to load, the current records stay as they were.
+
+- **On a new computer:** get the same version of this repository, install Docker, and run the command above _instead of_ `generate-env.sh`. The settings come from the backup. If the new computer has another address, change `BOSHI_WEB_ORIGIN` in `.env` afterwards and run `docker compose up -d`.
+- **Same version only:** a backup goes back into the Medplum version it came from. Restore first, then upgrade.
+- **An existing `.env` is never changed.** If it doesn't match the backup, the script stops and says what to do.
+- **If the current data is too broken to back up,** add `--skip-backup`.
