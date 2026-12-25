@@ -1,130 +1,49 @@
-import type { NarrativeNode, NarrativeTag } from './ccda.ts';
-
 /*
- * Visit notes from a portal are often web pages. They come from outside, so they are never put on
- * the page as they are: this keeps their words and a short list of plain tags, without any
- * attribute, link, picture, style or script.
+ * Visit notes from a portal are often web pages. They are shown as they were made, in a locked
+ * frame (see HtmlNote.tsx). They come from outside, so nothing in one may run, or load anything:
+ * a page that could would act as the signed-in parent, or tell another website it was read.
  */
 
-const TAGS: Partial<Record<string, NarrativeTag>> = {
-  p: 'p',
-  div: 'div',
-  section: 'div',
-  article: 'div',
-  blockquote: 'div',
-  dl: 'div',
-  dt: 'div',
-  dd: 'div',
-  hr: 'br',
-  h1: 'h4',
-  h2: 'h4',
-  h3: 'h4',
-  h4: 'h4',
-  h5: 'h4',
-  h6: 'h4',
-  pre: 'pre',
-  ul: 'ul',
-  ol: 'ol',
-  li: 'li',
-  table: 'table',
-  caption: 'caption',
-  thead: 'thead',
-  tbody: 'tbody',
-  tfoot: 'tfoot',
-  tr: 'tr',
-  th: 'th',
-  td: 'td',
-  br: 'br',
-  b: 'strong',
-  strong: 'strong',
-  i: 'em',
-  em: 'em',
-  sub: 'sub',
-  sup: 'sup',
-};
+/** Holds even if the web server's own policy is missing: only what is inside the note is shown. */
+const POLICY =
+  "default-src 'none'; img-src data:; media-src data:; font-src data:; style-src 'unsafe-inline'";
 
-/** Left out with everything in them. */
-const DROP = new Set([
-  'script',
-  'style',
-  'template',
-  'iframe',
-  'object',
-  'embed',
-  'svg',
-  'math',
-  'title',
-  'noscript',
-  'select',
-  'button',
-  'textarea',
-  'colgroup',
-]);
+/** Only fills in what the note leaves open: `:where` loses to any style of the note's own. */
+const DEFAULTS = `:where(html){font:16px/1.5 system-ui,sans-serif;background:#fff;color:#000}
+:where(img){max-width:100%}`;
 
-/** Parents where whitespace between elements is layout, not text (React rejects it there). */
-const NO_TEXT = new Set<NarrativeTag | undefined>([
-  'table',
-  'thead',
-  'tbody',
-  'tfoot',
-  'tr',
-  'ul',
-  'ol',
-]);
-
-/** Deeper than any real note; stops a file made to exhaust the browser. */
-const MAX_DEPTH = 200;
-
-const span = (value: string | null) => {
-  const n = Number(value);
-  return Number.isInteger(n) && n > 1 && n < 1000 ? n : undefined;
-};
-
-function convert(parent: Element, tag: NarrativeTag | undefined, depth: number): NarrativeNode[] {
-  if (depth > MAX_DEPTH) {
-    return [];
-  }
-  return Array.from(parent.childNodes).flatMap((node): NarrativeNode[] => {
-    if (node.nodeType === node.TEXT_NODE) {
-      const text = tag === 'pre' ? node.nodeValue : node.nodeValue?.replace(/[ \t\r\n]+/g, ' ');
-      return text && (text.trim() || !NO_TEXT.has(tag)) ? [text] : [];
-    }
-    if (node.nodeType !== node.ELEMENT_NODE) {
-      return [];
-    }
-    const el = node as Element;
-    if (DROP.has(el.localName)) {
-      return [];
-    }
-    const own = TAGS[el.localName];
-    if (!own) {
-      // Unknown element: keep its text, lose the element.
-      return convert(el, tag, depth + 1);
-    }
-    const converted: NarrativeNode = {
-      tag: own,
-      children: own === 'br' ? [] : convert(el, own, depth + 1),
-    };
-    if (own === 'td' || own === 'th') {
-      const colSpan = span(el.getAttribute('colspan'));
-      const rowSpan = span(el.getAttribute('rowspan'));
-      if (colSpan) {
-        converted.colSpan = colSpan;
-      }
-      if (rowSpan) {
-        converted.rowSpan = rowSpan;
-      }
-    }
-    return [converted];
-  });
+export interface FramedNote {
+  html: string;
+  /** Pictures the note only links to, which are not in the file and so can't be shown. */
+  missingPictures: number;
 }
 
-/** A web page's text as safe nodes, or undefined if there is nothing to read in it. */
-export function parseHtmlNote(html: string): NarrativeNode[] | undefined {
+/** A portal's web page, ready for the locked frame. */
+export function frameNote(html: string): FramedNote {
   // DOMParser runs no scripts and loads nothing.
-  const { body } = new DOMParser().parseFromString(html, 'text/html');
-  const nodes = convert(body, undefined, 0);
-  const hasText = (node: NarrativeNode): boolean =>
-    typeof node === 'string' ? node.trim() !== '' : node.children.some(hasText);
-  return nodes.some(hasText) ? nodes : undefined;
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  // A link would replace the note inside its frame, and a refresh would do so by itself.
+  page.querySelectorAll('base, meta[http-equiv]').forEach((el) => {
+    el.remove();
+  });
+  page.querySelectorAll('a, area').forEach((el) => {
+    for (const { name } of Array.from(el.attributes)) {
+      if (name.endsWith('href')) {
+        el.removeAttribute(name);
+      }
+    }
+  });
+  const missingPictures = Array.from(page.querySelectorAll('img')).filter((img) => {
+    const src = img.getAttribute('src')?.trim();
+    return src && !/^data:/i.test(src);
+  }).length;
+
+  const style = page.createElement('style');
+  style.textContent = DEFAULTS;
+  const policy = page.createElement('meta');
+  policy.setAttribute('http-equiv', 'Content-Security-Policy');
+  policy.setAttribute('content', POLICY);
+  page.head.prepend(policy, style);
+  const doctype = page.compatMode === 'CSS1Compat' ? '<!DOCTYPE html>' : '';
+  return { html: doctype + page.documentElement.outerHTML, missingPictures };
 }

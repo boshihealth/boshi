@@ -3,8 +3,9 @@ import { indexSearchParameterBundle, type MedplumClient } from '@medplum/core';
 import { readJson, SEARCH_PARAMETER_BUNDLE_FILES } from '@medplum/definitions';
 import type { Bundle, DocumentReference, Patient, SearchParameter } from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useNavigate } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_CCD } from '../../member/sample-ccd.ts';
 import { renderMemberPage } from '../../test-utils.tsx';
@@ -236,11 +237,14 @@ describe('DocumentsPage', () => {
     expect(within(dialog).queryByRole('link', { name: 'Download a copy' })).toBeNull();
   }, 20_000);
 
-  it('shows a portal’s web page note as plain text, and nothing it could load or run', async () => {
+  it('shows a portal’s web page note as it was made, in a frame where nothing can run', async () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(
         doc(hana, 'Progress note', '11506-3', {
           meta: { source: sourceUri('epic', 'https://portal.test/R4') },
+          author: [{ display: 'Dr. Lin' }],
+          custodian: { display: 'Test: Clinic' },
+          context: { period: { start: '2026-10-12' } },
           content: [
             { attachment: { url: 'Binary/rtf', contentType: 'text/rtf' } },
             { attachment: { url: 'Binary/page', contentType: 'text/html' } },
@@ -250,7 +254,7 @@ describe('DocumentsPage', () => {
     });
     const page = `<html><head><style>p{}</style></head><body><h2>Plan</h2>
       <p onclick="x()">Rest and <b>fluids</b>.<script>alert(1)</script></p>
-      <img src="https://tracker.test/x.png"><a href="javascript:x()">More</a>
+      <img src="https://tracker.test/x.png"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><a href="javascript:x()">More</a>
       <table><tr><td colspan="2">Temp</td></tr></table></body></html>`;
     const download = vi
       .spyOn(medplum, 'download')
@@ -264,17 +268,88 @@ describe('DocumentsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Open Progress note' }));
     const dialog = await screen.findByRole('dialog', { name: 'Progress note' });
-    expect(await within(dialog).findByRole('heading', { name: 'Plan' })).toBeDefined();
+    const frame = await within(dialog).findByTitle('Progress note');
     expect(download).toHaveBeenCalledWith('Binary/page');
-    expect(within(dialog).getByText('fluids').tagName).toBe('STRONG');
-    expect(within(dialog).getByText(/More/)).toBeDefined();
-    expect(within(dialog).getByRole('cell', { name: 'Temp' })).toBeDefined();
-    expect(dialog.querySelector('script, style, img, [onclick], a[href^="javascript"]')).toBeNull();
-    expect(dialog.textContent).not.toContain('alert');
+    // Without allow-scripts, no script, onclick or javascript: link in the note can run.
+    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin');
+    const shown = new DOMParser().parseFromString(frame.getAttribute('srcdoc') ?? '', 'text/html');
+    expect(shown.head.firstElementChild?.getAttribute('content')).toContain("default-src 'none'");
+    expect(shown.querySelector('h2')?.textContent).toBe('Plan');
+    expect(shown.querySelector('img[src^="data:"]')).not.toBeNull();
+    expect(shown.querySelector('[href]')).toBeNull();
+    expect(within(dialog).getByText(/1 picture isn't shown/)).toBeDefined();
     // Opened by mistake, the copy must not run as a page of Boshi's.
     expect(created.map((b) => b.type)).toEqual(['application/octet-stream']);
     const copy = within(dialog).getByRole('link', { name: 'Download a copy' });
-    expect(copy.getAttribute('download')).toBe('document.html');
+    expect(copy.getAttribute('download')).toBe(
+      'Progress note - Oct 12, 2026 - Dr. Lin - Test Clinic.html',
+    );
+    // The copy is the portal's own file, with nothing left out.
+    expect(created[0]?.size).toBe(new Blob([page]).size);
+    expect(within(dialog).getByText(/Oct 12, 2026 · Dr\. Lin · Test: Clinic/)).toBeDefined();
+  }, 20_000);
+
+  it('says so when a portal listed a document without its file', async () => {
+    const { medplum, user } = await setup(async (m, hana) => {
+      await m.createResource(
+        doc(hana, 'Visit note', '11506-3', {
+          meta: { source: sourceUri('epic', 'https://portal.test/R4') },
+          content: [{ attachment: { contentType: 'text/html' } }],
+        }),
+      );
+    });
+    const download = vi.spyOn(medplum, 'download');
+    expect(await screen.findByText(/No file included/)).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Open Visit note' }));
+    expect(await screen.findByText(/did not include its file/)).toBeDefined();
+    expect(download).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('goes back to the list with Back, or when closed, even with a double tap', async () => {
+    const medplum = new MockClient();
+    const hana = await medplum.createResource<Patient>({
+      resourceType: 'Patient',
+      name: [{ given: ['Hana'], family: 'Sato' }],
+    });
+    await medplum.createResource(doc(hana, 'Scan', '11506-3'));
+    vi.spyOn(medplum, 'download').mockResolvedValue(
+      new Blob(['%PDF'], { type: 'application/pdf' }),
+    );
+    URL.createObjectURL = vi.fn(() => 'blob:test');
+    URL.revokeObjectURL = vi.fn();
+    const user = userEvent.setup();
+    function Page() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button onClick={() => void navigate(-1)}>phone back</button>
+          <DocumentsPage />
+        </>
+      );
+    }
+    renderMemberPage(<Page />, { medplum, memberId: hana.id });
+    const back = await screen.findByText('phone back');
+    const listShown = async () => {
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+      expect(screen.getByRole('button', { name: 'Open Scan' })).toBeDefined();
+    };
+
+    await user.click(await screen.findByRole('button', { name: 'Open Scan' }));
+    await screen.findByRole('dialog', { name: 'Scan' });
+    fireEvent.click(back);
+    await listShown();
+
+    await user.click(screen.getByRole('button', { name: 'Open Scan' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Scan' });
+    const close = dialog.querySelector('.mantine-Modal-close');
+    if (!close) {
+      throw new Error('no close button');
+    }
+    fireEvent.click(close);
+    fireEvent.click(close);
+    await listShown();
   }, 20_000);
 
   it('edits a document’s details and keeps the file', async () => {

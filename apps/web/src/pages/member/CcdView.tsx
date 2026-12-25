@@ -63,7 +63,7 @@ function SectionView({ section, level }: { section: CdaSection; level: 4 | 5 | 6
 }
 
 /** Text from a file, as the short list of safe tags it was reduced to. */
-export function Narrative({ nodes }: { nodes: NarrativeNode[] }) {
+function Narrative({ nodes }: { nodes: NarrativeNode[] }) {
   return (
     // Wide tables scroll sideways inside it instead of stretching the page.
     <Typography style={{ overflowX: 'auto', fontSize: 'var(--mantine-font-size-sm)' }}>

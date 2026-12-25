@@ -19,7 +19,8 @@ import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { IconFileText, IconFolderOpen, IconSearch, IconUpload } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
@@ -29,6 +30,7 @@ import {
   fileKind,
   type FileKind,
   filterDocuments,
+  hasFile,
   isCurrentDocument,
   isListedDocument,
   removedDocument,
@@ -58,9 +60,12 @@ export function DocumentsPage() {
   const [type, setType] = useState('all');
   const [showOlder, setShowOlder] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [viewing, setViewing] = useState<DocumentReference>();
-  const [editing, setEditing] = useState<DocumentReference>();
-  const [removing, setRemoving] = useState<DocumentReference>();
+  // The open document is a step in the browser's history, so Back closes it and shows the list.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const openId = (location.state as { documentId?: string } | null)?.documentId;
+  const [step, setStep] = useState<'view' | 'edit' | 'remove'>('view');
+  const closedAt = useRef<string>(undefined);
   const [removeBusy, setRemoveBusy] = useState(false);
 
   useEffect(() => {
@@ -104,6 +109,21 @@ export function DocumentsPage() {
   });
   const olderCount = docs.filter((d) => !isCurrentDocument(d)).length;
   const filtering = query.trim() !== '' || activeType !== 'all';
+  const open = openId ? docs.find((d) => d.id === openId) : undefined;
+  const openDocument = (documentId: string) => {
+    setStep('view');
+    void navigate(
+      { pathname: location.pathname, search: location.search },
+      { state: { documentId } },
+    );
+  };
+  const closeDocument = () => {
+    // Going back takes a moment; a second tap must not leave the page as well.
+    if (openId && closedAt.current !== location.key) {
+      closedAt.current = location.key;
+      void navigate(-1);
+    }
+  };
   const openUpload = () => {
     setUploading(true);
   };
@@ -113,8 +133,7 @@ export function DocumentsPage() {
     try {
       await medplum.updateResource(removedDocument(doc));
       notifications.show({ message: `Removed from ${firstName}'s documents.` });
-      setRemoving(undefined);
-      setViewing(undefined);
+      closeDocument();
       setRefreshKey((k) => k + 1);
     } catch {
       notifications.show({
@@ -226,13 +245,7 @@ export function DocumentsPage() {
               )}
             </Stack>
           ) : (
-            <Timeline
-              entries={entries}
-              docs={docs}
-              onOpen={(id) => {
-                setViewing(docs.find((d) => d.id === id));
-              }}
-            />
+            <Timeline entries={entries} docs={docs} onOpen={openDocument} />
           )}
 
           {olderCount > 0 && (
@@ -265,45 +278,46 @@ export function DocumentsPage() {
           }}
         />
       )}
-      {viewing && !editing && !removing && (
+      {open && step === 'view' && (
         <DocumentViewer
-          key={viewing.id}
-          doc={viewing}
-          onClose={() => {
-            setViewing(undefined);
-          }}
+          key={open.id}
+          doc={open}
+          onClose={closeDocument}
           onEdit={() => {
-            setEditing(viewing);
+            setStep('edit');
           }}
           onRemove={() => {
-            setRemoving(viewing);
+            setStep('remove');
           }}
         />
       )}
-      {editing && (
+      {open && step === 'edit' && (
         <EditDocumentModal
-          doc={editing}
+          doc={open}
           onClose={() => {
-            setEditing(undefined);
+            setStep('view');
           }}
           onSaved={(saved) => {
-            setEditing(undefined);
-            setViewing(saved);
+            setStep('view');
+            setLoaded({
+              memberId,
+              state: { status: 'ready', docs: docs.map((d) => (d.id === saved.id ? saved : d)) },
+            });
             setRefreshKey((k) => k + 1);
           }}
         />
       )}
-      {removing && (
+      {open && step === 'remove' && (
         <ConfirmRemoveModal
           title="Remove this document?"
           busy={removeBusy}
-          onConfirm={() => void remove(removing)}
+          onConfirm={() => void remove(open)}
           onClose={() => {
-            setRemoving(undefined);
+            setStep('view');
           }}
         >
           <Text size="sm">
-            "{removing.description ?? 'This document'}" will no longer appear in {firstName}'s
+            "{open.description ?? 'This document'}" will no longer appear in {firstName}'s
             documents. Use this for a file added by mistake or to the wrong person.
           </Text>
         </ConfirmRemoveModal>
@@ -470,7 +484,7 @@ function Timeline({
                   >
                     <IconFileText size={16} />
                     <Text size="sm" fw={600} c="plum.7">
-                      {OPEN_LABEL[kind]}
+                      {doc && !hasFile(doc) ? 'Details' : OPEN_LABEL[kind]}
                     </Text>
                   </Group>
                 </Group>

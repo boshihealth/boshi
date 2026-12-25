@@ -9,7 +9,7 @@ import {
 import { isVisitNote } from '@boshi/forms';
 import type { Attachment, DocumentReference, Patient, Reference } from '@medplum/fhirtypes';
 import type { CdaFormat } from './ccda.ts';
-import { documentItem, documentTypeLabel, type RecordItem } from './records.ts';
+import { documentItem, documentTypeLabel, formatRecordDate, type RecordItem } from './records.ts';
 
 /** Files a parent can upload: PDFs, photos and screenshots, and CCDs (XML). */
 export const UPLOAD_ACCEPT = 'application/pdf,image/*,.xml,text/xml,application/xml';
@@ -45,6 +45,40 @@ export function bestAttachment(doc: DocumentReference): Attachment | undefined {
   const all = doc.content.map((c) => c.attachment);
   const here = all.filter((a) => a.url ?? a.data);
   return here.find((a) => fileKind(a.contentType, a.title) !== 'other') ?? here[0] ?? all[0];
+}
+
+/** Whether a document came with a file: a portal can list one without sending what is in it. */
+export const hasFile = (doc: DocumentReference) =>
+  doc.content.some((c) => c.attachment.url ?? c.attachment.data);
+
+/** What a downloaded file's name ends with when the file came without a name. */
+const EXTENSIONS: Partial<Record<FileKind, string>> = {
+  pdf: '.pdf',
+  xml: '.xml',
+  html: '.html',
+  text: '.txt',
+};
+
+/**
+ * The name a downloaded copy gets. A file the family added keeps its own; one from a portal says
+ * what it is, when and who it is from, e.g. "Visit note - May 21, 2023 - Dr. Lin.html", as the
+ * file itself, which is never changed, often says none of this.
+ */
+export function downloadName(doc: DocumentReference, kind: FileKind): string {
+  const own = bestAttachment(doc)?.title?.trim();
+  if (own && canChangeDocument(doc)) {
+    return own;
+  }
+  const { title, date } = documentItem(doc);
+  const extension = /\.[a-z0-9]{1,5}$/i;
+  const name = [title.replace(extension, ''), formatRecordDate(date), ...documentFrom(doc)]
+    .filter(Boolean)
+    .join(' - ')
+    // Characters some devices don't allow in a file name.
+    .replace(/[\\/:*?"<>|\s\p{Cc}]+/gu, ' ')
+    .trim()
+    .slice(0, 150);
+  return `${name}${EXTENSIONS[kind] ?? extension.exec(own ?? '')?.[0] ?? ''}`;
 }
 
 /** Returns a plain error for a file Boshi will not keep, or undefined if it is fine. */
@@ -163,6 +197,7 @@ export function timelineEntry(doc: DocumentReference): TimelineEntry {
   const typeLabel = documentTypeLabel(doc.type) ?? 'Document';
   const detail = [
     ...documentFrom(doc),
+    hasFile(doc) ? undefined : 'No file included',
     doc.status === 'superseded' ? 'Replaced by a newer version' : undefined,
   ]
     .filter(Boolean)

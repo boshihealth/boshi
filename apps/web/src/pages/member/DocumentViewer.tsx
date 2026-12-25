@@ -16,17 +16,21 @@ import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { parseCda, type CdaDocument, type NarrativeNode } from '../../member/ccda.ts';
+import { parseCda, type CdaDocument } from '../../member/ccda.ts';
 import {
   bestAttachment,
   canChangeDocument,
+  documentFrom,
+  downloadName,
   fileKind,
   type FileKind,
+  hasFile,
 } from '../../member/documents.ts';
-import { parseHtmlNote } from '../../member/html-note.ts';
+import { frameNote, type FramedNote } from '../../member/html-note.ts';
 import { documentItem, formatRecordDate } from '../../member/records.ts';
 import { base64ToBlob, isOwnFile } from '../../transfer/files.ts';
-import { CcdView, Narrative } from './CcdView.tsx';
+import { CcdView } from './CcdView.tsx';
+import { HtmlNote } from './HtmlNote.tsx';
 import { PdfPages } from './PdfPages.tsx';
 
 type ViewState =
@@ -39,17 +43,9 @@ type ViewState =
       url: string;
       fileName: string;
       ccd?: CdaDocument | undefined;
-      note?: NarrativeNode[] | undefined;
+      note?: FramedNote | undefined;
       text?: string | undefined;
     };
-
-/** The name a downloaded copy gets when the file came without one. */
-const FILE_NAMES: Partial<Record<FileKind, string>> = {
-  pdf: 'document.pdf',
-  xml: 'document.xml',
-  html: 'document.html',
-  text: 'document.txt',
-};
 
 /**
  * Shows one document. The file is fetched through the signed-in Medplum client (which handles
@@ -83,6 +79,17 @@ export function DocumentViewer({
       const fresh = doc.id
         ? await medplum.readResource('DocumentReference', doc.id, { cache: 'no-cache' })
         : doc;
+      if (!hasFile(fresh)) {
+        if (!run.cancelled) {
+          setState({
+            status: 'error',
+            message: canChangeDocument(fresh)
+              ? 'There is no file with this document, only the details above.'
+              : 'The patient portal listed this document but did not include its file. You may be able to read it on the portal itself.',
+          });
+        }
+        return;
+      }
       const attachment = bestAttachment(fresh);
       let blob: Blob;
       if (attachment?.data) {
@@ -109,7 +116,7 @@ export function DocumentViewer({
         throw new Error('not the file');
       }
       const ccd = kind === 'xml' ? parseCda(await blob.text()) : undefined;
-      const note = kind === 'html' ? parseHtmlNote(await blob.text()) : undefined;
+      const note = kind === 'html' ? frameNote(await blob.text()) : undefined;
       const text = kind === 'text' ? await blob.text() : undefined;
       if (run.cancelled) {
         return;
@@ -118,7 +125,7 @@ export function DocumentViewer({
       objectUrl = URL.createObjectURL(
         kind === 'html' ? new Blob([blob], { type: 'application/octet-stream' }) : blob,
       );
-      const fileName = attachment.title ?? FILE_NAMES[kind] ?? 'document';
+      const fileName = downloadName(fresh, kind);
       setState({ status: 'ready', kind, blob, url: objectUrl, fileName, ccd, note, text });
     })().catch(() => {
       if (!run.cancelled) {
@@ -136,7 +143,12 @@ export function DocumentViewer({
     };
   }, [medplum, doc]);
 
-  const facts = [item.detail, formatRecordDate(item.date), item.source].filter(Boolean);
+  const facts = [
+    item.detail,
+    formatRecordDate(item.date),
+    ...documentFrom(doc),
+    item.source,
+  ].filter(Boolean);
 
   return (
     <Modal opened onClose={onClose} title={item.title} fullScreen={phone} size="xl">
@@ -166,12 +178,7 @@ export function DocumentViewer({
                   This file is not a health summary we can show here. You can download it.
                 </Text>
               ))}
-            {state.kind === 'html' &&
-              (state.note ? (
-                <Narrative nodes={state.note} />
-              ) : (
-                <Text size="sm">There is no text in this note. You can download it.</Text>
-              ))}
+            {state.note && <HtmlNote note={state.note} title={item.title} />}
             {state.kind === 'text' && (
               <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                 {state.text}
