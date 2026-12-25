@@ -1,4 +1,4 @@
-import { BLOOD_TYPE_CODE, CodeSystems, VisitTypes } from '@boshi/fhir-model';
+import { BLOOD_TYPE_CODE } from '@boshi/fhir-model';
 import type { MedplumClient } from '@medplum/core';
 import type {
   AllergyIntolerance,
@@ -30,7 +30,7 @@ export interface MemberRecord {
   procedures: Loaded<Procedure>;
   /** Blood type Observations (LOINC 882-1); the newest is the member's blood type. */
   bloodTypes: Loaded<Observation>;
-  /** Visits the family logged (dental, therapy): Encounters with a Boshi visit type. */
+  /** Every Encounter; `visitsFrom` picks the ones that are visits. */
   visits: Loaded<Encounter>;
 }
 
@@ -77,17 +77,9 @@ export async function loadMemberRecord(medplum: MedplumClient, id: string): Prom
         opts,
       ),
     ),
+    // Newest first and many: a portal can bring in years of visits.
     list('visits', () =>
-      medplum.searchResources(
-        'Encounter',
-        {
-          ...byPatient,
-          type: Object.values(VisitTypes)
-            .map((t) => `${CodeSystems.visitType}|${t.code}`)
-            .join(','),
-        },
-        opts,
-      ),
+      medplum.searchResources('Encounter', { ...byPatient, _count: '1000', _sort: '-date' }, opts),
     ),
   ]);
   const medicines: Loaded<MedicationRequest | MedicationStatement> =

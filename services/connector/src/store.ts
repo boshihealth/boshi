@@ -27,6 +27,11 @@ export interface Connection {
   accessTokenExpiresAt: string;
   refreshToken?: string;
   connectedAt: string;
+  /**
+   * When an admin first chose to bring this person's records in. From then on they come in after
+   * every portal sign-in. Records from a portal can't be removed, so the first time always asks.
+   */
+  approvedAt?: string;
   /** The last time records were brought in, all the way through. */
   lastSync?: SyncResult & { at: string };
 }

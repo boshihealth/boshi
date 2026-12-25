@@ -70,6 +70,51 @@ describe('Visits on the Summary', () => {
     expect(visits().getByRole('button', { name: 'Add visit' })).toBeDefined();
   });
 
+  it('shows visits from a portal, which can be hidden but not edited, and no eye exams', async () => {
+    const { user } = await setup(async (medplum, patient) => {
+      const subject = { reference: `Patient/${patient.id ?? ''}` };
+      const visit = await medplum.createResource<Encounter>({
+        resourceType: 'Encounter',
+        meta: { source: sourceUri('epic', 'https://portal.test/R4') },
+        status: 'finished',
+        class: { code: '13', display: 'Support' },
+        type: [
+          { coding: [{ system: 'urn:oid:1.2.3', code: '1004', display: 'Elective' }] },
+          { text: 'Office Visit' },
+        ],
+        subject,
+        period: { start: '2025-03-04T15:00:00Z' },
+        participant: [{ individual: { display: 'Dr. Example' } }],
+      });
+      await medplum.createResource({
+        resourceType: 'Procedure',
+        meta: { source: sourceUri('epic', 'https://portal.test/R4') },
+        status: 'completed',
+        code: { text: 'Ear tubes' },
+        subject,
+        encounter: { reference: `Encounter/${visit.id}` },
+      });
+      await medplum.createResource<Encounter>({
+        resourceType: 'Encounter',
+        meta: { source: MANUAL },
+        status: 'finished',
+        class: { code: 'AMB' },
+        type: [{ text: 'Eye exam' }],
+        subject,
+      });
+    });
+    expect(await visits().findByText('Office Visit')).toBeDefined();
+    expect(visits().getByText('Mar 4, 2025 · Dr. Example · Ear tubes')).toBeDefined();
+    expect(visits().queryByText('Eye exam')).toBeNull();
+    const procedures = within(screen.getByRole('region', { name: /Procedures/ }));
+    expect(procedures.getByText('Ear tubes')).toBeDefined();
+
+    await user.click(visits().getByText('Office Visit'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: /Hide/ })).toBeDefined();
+    expect(within(dialog).queryByRole('button', { name: /Edit/ })).toBeNull();
+  });
+
   it('adds a doctor visit by default, with its reason', async () => {
     const { medplum, patient, user } = await setup();
     await user.click(visits().getByRole('button', { name: 'Add visit' }));

@@ -21,6 +21,7 @@ import { AppointmentList } from '../home/AppointmentList.tsx';
 import { AppointmentModal } from '../home/AppointmentModal.tsx';
 import { LogVisitModal } from '../home/LogVisitModal.tsx';
 import { MemberAvatar } from '../home/MemberAvatar.tsx';
+import { PortalUpdates } from '../home/PortalUpdates.tsx';
 import { QuickLog } from '../home/QuickLog.tsx';
 import { ReminderList } from '../home/ReminderList.tsx';
 import { ReminderModal } from '../home/ReminderModal.tsx';
@@ -76,6 +77,7 @@ export function HomePage() {
       />
       {(error ?? membersError) && <Alert color="red">{error ?? membersError}</Alert>}
 
+      <PortalUpdates />
       <QuickLog
         onLog={(type) => {
           setEditing({ kind: 'measurement', type });

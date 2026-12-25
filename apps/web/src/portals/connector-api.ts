@@ -19,6 +19,8 @@ export interface PortalConnection {
   connectedAt: string;
   /** When the portal needs a new sign-in. ISO date-time. */
   signInEndsAt: string;
+  /** Records come in by themselves after each sign-in to the portal. */
+  approved: boolean;
   /** Records are being brought in right now. */
   syncing?: { step: 'reading' | 'saving'; done?: number; total?: number };
   lastSync?: SyncResult;

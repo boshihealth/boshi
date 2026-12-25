@@ -40,12 +40,17 @@ class FakeNetwork {
   tokenStatus = 200;
   refreshToken: string | undefined;
   portalDown = false;
+  /** Runs before each answer about records, e.g. to hold an import up. */
+  onRecords: (() => Promise<void>) | undefined;
 
   readonly fetch: typeof fetch = async (input, init) => {
     await Promise.resolve();
     const url = new URL(input instanceof Request ? input.url : input);
     const token = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '') ?? '';
     const body = typeof init?.body === 'string' ? init.body : '';
+    if (url.href.startsWith(EPIC_SANDBOX_FHIR_URL) && url.searchParams.has('patient')) {
+      await this.onRecords?.();
+    }
     return url.href.startsWith(MEDPLUM)
       ? this.medplum(init?.method ?? 'GET', url, token, body)
       : this.portal(url, token, new URLSearchParams(body));
@@ -245,6 +250,7 @@ describe('connecting a portal', () => {
           patientName: 'Pat Example',
           connectedAt: '2026-01-01T00:00:00.000Z',
           signInEndsAt: '2026-01-01T01:00:00.000Z',
+          approved: false,
         },
       ],
     });
@@ -343,6 +349,61 @@ describe('bringing records in', () => {
     expect((await app.list()).connections[0]).not.toHaveProperty('syncing');
     expect(lines.join('\n')).toContain('records in: 0 added');
     expect(lines.join('\n')).not.toMatch(/portal-access|Pat |jane/);
+  });
+
+  const signInAgain = async (app: Awaited<ReturnType<typeof start>>) => {
+    const { cookie, state } = await app.begin();
+    return app.back({ state, code: 'good-code' }, cookie);
+  };
+  const lastSync = async (app: Awaited<ReturnType<typeof start>>) =>
+    (await app.list()).connections[0]?.lastSync?.at;
+
+  it('comes in by itself after later sign-ins, once an admin has chosen it', async () => {
+    const { app, sync } = await connected();
+    expect(await signInAgain(app)).toBe('connected');
+    expect((await app.list()).connections[0]).toMatchObject({ approved: false });
+    expect(lines.join('\n')).not.toContain('records in');
+
+    await sync();
+    await expect.poll(() => lastSync(app)).toBe('2026-01-01T00:00:00.000Z');
+    clock += 2 * 60 * 60_000;
+    expect(await signInAgain(app)).toBe('updating');
+    await expect.poll(() => lastSync(app)).toBe('2026-01-01T02:00:00.000Z');
+  });
+
+  it('asks again when someone else is chosen in the portal', async () => {
+    const { app, sync } = await connected();
+    await sync();
+    await expect.poll(() => lastSync(app)).toBeDefined();
+    network.portalPatient = 'portal-2';
+    expect(await signInAgain(app)).toBe('connected');
+    const [connection] = (await app.list()).connections;
+    expect(connection).toMatchObject({ approved: false });
+    expect(connection).not.toHaveProperty('lastSync');
+    expect(connection).not.toHaveProperty('syncing');
+  });
+
+  it('starts over with the new sign-in when one comes back during an import', async () => {
+    const { app, sync } = await connected();
+    let active = 0;
+    let most = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    network.onRecords = async () => {
+      active += 1;
+      most = Math.max(most, active);
+      await held;
+      active -= 1;
+    };
+    await sync();
+    await expect.poll(() => active).toBeGreaterThan(0);
+    const during = active;
+    expect(await signInAgain(app)).toBe('updating');
+    expect(active).toBe(during);
+    release();
+    await expect.poll(() => lastSync(app)).toBeDefined();
+    expect(lines.filter((l) => l.startsWith('records in:'))).toHaveLength(1);
+    expect(most).toBe(during);
   });
 
   it('asks for a new sign-in once the old one has ended', async () => {

@@ -1,5 +1,6 @@
 import { Alert, Button, Group, Modal, Progress, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
+import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
 import type { PortalConnection, SyncResult } from '../../portals/connector-api.ts';
 import { kindsOf } from '../../transfer/record-kinds.ts';
 
@@ -19,6 +20,7 @@ interface ConnectionCardProps {
   busy: boolean;
   disabled: boolean;
   onBringIn: () => void;
+  onSignIn: () => void;
   onDisconnect: () => void;
 }
 
@@ -31,9 +33,14 @@ export function ConnectionCard({
   busy,
   disabled,
   onBringIn,
+  onSignIn,
   onDisconnect,
 }: ConnectionCardProps) {
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<'bring-in' | 'disconnect'>();
+  const close = () => {
+    setAsking(undefined);
+  };
+  const person = c.patientName ?? (sandbox ? 'the test patient' : 'this person');
   return (
     <Stack gap="xs">
       <div>
@@ -43,9 +50,11 @@ export function ConnectionCard({
           {c.patientName && `, signed in as ${c.patientName}`}
         </Text>
         <Text size="sm" c="dimmed">
-          {signedIn
-            ? `Sign-in lasts until ${dateTime(c.signInEndsAt)}`
-            : 'Sign-in ended. Connect again to bring in records.'}
+          {c.approved
+            ? 'Updates each time you sign in to the portal.'
+            : signedIn
+              ? `Is ${person} the right person? If so, bring in the records.`
+              : 'No records yet. Sign in again to bring them in.'}
         </Text>
       </div>
       {c.syncing ? (
@@ -62,17 +71,32 @@ export function ConnectionCard({
         </>
       )}
       <Group gap="xs">
+        {!signedIn && !c.syncing && (
+          <Button
+            size="xs"
+            loading={busy}
+            disabled={disabled}
+            aria-label={`Sign in again for ${memberName}`}
+            onClick={onSignIn}
+          >
+            Sign in again
+          </Button>
+        )}
         {signedIn && !c.syncing && (
           <Button
             size="xs"
             loading={busy}
             disabled={disabled}
-            aria-label={`Bring in records for ${memberName}`}
+            aria-label={`${c.approved ? 'Update now' : 'Bring in records'} for ${memberName}`}
             onClick={() => {
-              setAsking(true);
+              if (c.approved) {
+                onBringIn();
+              } else {
+                setAsking('bring-in');
+              }
             }}
           >
-            Bring in records
+            {c.approved ? 'Update now' : 'Bring in records'}
           </Button>
         )}
         <Button
@@ -80,37 +104,46 @@ export function ConnectionCard({
           size="xs"
           disabled={disabled}
           aria-label={`Disconnect ${memberName}`}
-          onClick={onDisconnect}
+          onClick={() => {
+            setAsking('disconnect');
+          }}
         >
           Disconnect
         </Button>
       </Group>
+      {asking === 'disconnect' && (
+        <ConfirmRemoveModal
+          title={`Disconnect ${memberName}?`}
+          confirmLabel="Disconnect"
+          onClose={close}
+          onConfirm={() => {
+            close();
+            onDisconnect();
+          }}
+        >
+          {`Boshi forgets the sign-in to ${c.portalName}. Records already in Boshi stay.`}
+        </ConfirmRemoveModal>
+      )}
       <Modal
-        opened={asking}
-        onClose={() => {
-          setAsking(false);
-        }}
+        opened={asking === 'bring-in'}
+        onClose={close}
         title={`Bring in records for ${memberName}?`}
       >
         <Stack>
           <Text>
             {sandbox
-              ? `This adds ${c.patientName ?? 'the test patient'}’s made-up records to ${memberName}. Only do this for a made-up family member.`
-              : `This adds ${c.patientName ?? 'this person'}’s records from ${c.portalName} to ${memberName}.`}
+              ? `This adds ${person}’s made-up records to ${memberName}. Only do this for a made-up family member.`
+              : `This adds ${person}’s records from ${c.portalName} to ${memberName}.`}
           </Text>
           <Text>Records from a portal can’t be removed later, only hidden.</Text>
+          <Text>After this, new records come in each time you sign in to the portal.</Text>
           <Group justify="flex-end">
-            <Button
-              variant="default"
-              onClick={() => {
-                setAsking(false);
-              }}
-            >
+            <Button variant="default" onClick={close}>
               Cancel
             </Button>
             <Button
               onClick={() => {
-                setAsking(false);
+                close();
                 onBringIn();
               }}
             >
@@ -156,7 +189,7 @@ function LastSync({ result }: { result: SyncResult }) {
       </Text>
       {result.signInEnded && (
         <Text size="sm">
-          The sign-in ended before everything came in. Connect again for the rest.
+          The sign-in ended before everything came in. Sign in again for the rest.
         </Text>
       )}
       {later && <Text size="sm">Some didn’t come through. Try again later for: {later}.</Text>}

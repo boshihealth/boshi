@@ -570,8 +570,9 @@ export function documentItem(doc: DocumentReference): RecordItem {
 const refTo = (resource: Resource) => `${resource.resourceType}/${resource.id ?? ''}`;
 
 /**
- * The family's logged visits, each with the procedures done at it and its notes. Records marked
- * entered in error are left out; only Encounters with a Boshi visit type count as visits.
+ * A member's visits, each with the procedures done at it and its notes: those the family logged
+ * (Encounters with a Boshi visit type) and those from a portal or a file. The Encounter behind a
+ * typed-in eye exam is neither: it is listed as a prescription. Mistakes are left out.
  */
 export function visitsFrom(
   encounters: Encounter[],
@@ -579,7 +580,7 @@ export function visitsFrom(
   documents: DocumentReference[],
 ): SavedVisit[] {
   return encounters
-    .filter((e) => e.id && !isMistake(e) && visitKind(e))
+    .filter((e) => e.id && !isMistake(e) && (visitKind(e) ?? !isFamilyEntered(e)))
     .map((encounter) => {
       const ref = refTo(encounter);
       const note = documents.find(
@@ -593,10 +594,24 @@ export function visitsFrom(
     });
 }
 
-/** Whether a procedure was logged as part of one of these visits (so it is listed with it). */
+/**
+ * Whether a procedure was logged as part of one of these visits, so it is listed only with it. One
+ * from a portal (e.g. surgery) is listed on its own as well.
+ */
 export function isVisitProcedure(procedure: Procedure, visits: SavedVisit[]): boolean {
   const ref = procedure.encounter?.reference;
-  return !!ref && visits.some((v) => refTo(v.encounter) === ref);
+  return !!ref && visits.some((v) => visitKind(v.encounter) && refTo(v.encounter) === ref);
+}
+
+/** "Office Visit": portals list several types, and only some have words a person would use. */
+function portalVisitName(encounter: Encounter): string {
+  const types = encounter.type ?? [];
+  return (
+    types.find((t) => t.text)?.text ??
+    types.flatMap((t) => t.coding ?? []).find((c) => c.display)?.display ??
+    encounter.class.display ??
+    'Visit'
+  );
 }
 
 /**
@@ -606,14 +621,14 @@ export function isVisitProcedure(procedure: Procedure, visits: SavedVisit[]): bo
 export function visitItem(visit: SavedVisit): RecordItem {
   const { encounter } = visit;
   const kind = visitKind(encounter);
-  const title = kind ? VisitTypes[kind].display : (conceptName(encounter.type?.[0]) ?? 'Visit');
+  const title = kind ? VisitTypes[kind].display : portalVisitName(encounter);
   const date = encounter.period?.start;
   const provider = encounter.participant?.find((p) => p.individual?.display)?.individual?.display;
   const done = visit.procedures
     .map((p) => conceptName(p.code))
     .filter(Boolean)
     .join(', ');
-  const reason = encounter.reasonCode?.[0]?.text;
+  const reason = conceptName(encounter.reasonCode?.[0]);
   return summaryItem(
     encounter,
     withOptional(
@@ -622,6 +637,10 @@ export function visitItem(visit: SavedVisit): RecordItem {
       line(formatRecordDate(date), provider, reason ?? done),
     ),
     {
+      badges: [
+        encounter.status === 'cancelled' && { label: 'Cancelled', tone: 'neutral' },
+        encounter.status === 'planned' && { label: 'Planned', tone: 'neutral' },
+      ],
       inactive: encounter.status === 'cancelled',
       facts: facts(
         ['Visit', title],

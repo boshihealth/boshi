@@ -37,6 +37,8 @@ export interface ConnectionSummary {
   connectedAt: string;
   /** When the portal will ask for a new sign-in. */
   signInEndsAt: string;
+  /** Records come in by themselves after each sign-in to the portal. */
+  approved: boolean;
   /** Records are being brought in right now. */
   syncing?: SyncProgress;
   lastSync?: SyncResult & { at: string };
@@ -53,7 +55,8 @@ export interface ConnectionList {
 }
 
 /** How a portal sign-in ended; the web app shows a message for each. */
-export type CallbackResult = 'connected' | 'cancelled' | 'expired' | 'other-member' | 'failed';
+export type CallbackResult =
+  'connected' | 'updating' | 'cancelled' | 'expired' | 'other-member' | 'failed';
 
 export interface ConnectionsOptions {
   medplum: Medplum;
@@ -98,6 +101,11 @@ export class Connections {
   private readonly logins: HouseholdLogins | undefined;
   /** Record imports under way or stopped by an error, by connection. Kept in memory only. */
   private readonly syncs = new Map<string, SyncState>();
+  /**
+   * The last import for each member. The next one waits for it, even when it is being stopped: two
+   * at once could both add the same record.
+   */
+  private readonly turns = new Map<string, Promise<void>>();
 
   constructor(options: ConnectionsOptions) {
     this.options = options;
@@ -221,19 +229,38 @@ export class Connections {
         'The portal sign-in has ended. Connect again, then bring in the records.',
       );
     }
+    if (!(await medplum.readPatient(token, connection.memberId))) {
+      throw new ConnectorError(404, 'no_member', 'That family member wasn’t found.');
+    }
+    // Also brings the login's limits up to date, while an admin is here to do it.
+    await this.logins.ensure(token, householdId);
+    await store.update((data) => {
+      const saved = data.connections.find((c) => c.id === id);
+      // Only for the person this admin saw: another sign-in may have come in between.
+      if (saved?.portalPatientId === connection.portalPatientId) {
+        saved.approvedAt ??= new Date(this.now()).toISOString();
+      }
+    });
+    this.beginSync(store, this.logins, id);
+  }
+
+  /** Starts an import on its own, unless one with this sign-in is already running. */
+  private beginSync(store: Store, logins: HouseholdLogins, id: string): void {
+    const connection = store.read().connections.find((c) => c.id === id);
+    if (!connection || !isApproved(connection) || this.syncs.get(id)?.progress) {
+      return;
+    }
     const state: SyncState = { progress: { step: 'reading' }, stop: new AbortController() };
     this.syncs.set(id, state);
-    try {
-      if (!(await medplum.readPatient(token, connection.memberId))) {
-        throw new ConnectorError(404, 'no_member', 'That family member wasn’t found.');
-      }
-      // Also brings the login's limits up to date, while an admin is here to do it.
-      await this.logins.ensure(token, householdId);
-    } catch (err) {
-      this.syncs.delete(id);
-      throw err;
-    }
-    void this.runSync(store, this.logins, connection, state);
+    const { memberId } = connection;
+    const turn = (this.turns.get(memberId) ?? Promise.resolve())
+      .then(() => this.runSync(store, logins, connection, state))
+      .finally(() => {
+        if (this.turns.get(memberId) === turn) {
+          this.turns.delete(memberId);
+        }
+      });
+    this.turns.set(memberId, turn);
   }
 
   private async runSync(
@@ -246,6 +273,7 @@ export class Connections {
     const { signal } = state.stop;
     const { wait, log } = this.options;
     try {
+      signal.throwIfAborted();
       const result = await syncRecords({
         plugin: epic,
         portal: new PortalReader({
@@ -265,6 +293,8 @@ export class Connections {
           state.progress = progress;
         },
       });
+      // Stopped at the very end: how the next one goes is what counts.
+      signal.throwIfAborted();
       await store.update((data) => {
         const saved = data.connections.find((c) => c.id === id);
         if (saved) {
@@ -334,6 +364,7 @@ export class Connections {
     const name = patientName(await readPortalPatient(epicFhirUrl, tokens, this.fetchFn));
 
     let result: CallbackResult = 'connected';
+    let id = '';
     await store.update((data) => {
       const sameHousehold = data.connections.filter(
         (c) => c.householdId === signIn.householdId && c.fhirUrl === epicFhirUrl,
@@ -348,9 +379,12 @@ export class Connections {
       }
       // Connecting again replaces the member's earlier sign-in to the same portal.
       const earlier = sameHousehold.find((c) => c.memberId === signIn.memberId);
+      const samePerson = earlier?.portalPatientId === tokens.patientId ? earlier : undefined;
+      const approvedAt = samePerson && (samePerson.approvedAt ?? samePerson.lastSync?.at);
+      id = earlier?.id ?? randomUUID();
       data.connections = data.connections.filter((c) => c !== earlier);
       data.connections.push({
-        id: earlier?.id ?? randomUUID(),
+        id,
         householdId: signIn.householdId,
         memberId: signIn.memberId,
         fhirUrl: epicFhirUrl,
@@ -361,12 +395,22 @@ export class Connections {
         accessTokenExpiresAt: new Date(requestedAt + tokens.expiresInSeconds * 1000).toISOString(),
         ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
         connectedAt: new Date(this.now()).toISOString(),
-        ...(earlier?.lastSync && earlier.portalPatientId === tokens.patientId
-          ? { lastSync: earlier.lastSync }
-          : {}),
+        ...(approvedAt ? { approvedAt } : {}),
+        ...(samePerson?.lastSync ? { lastSync: samePerson.lastSync } : {}),
       });
     });
-    return result;
+    const connection = store.read().connections.find((c) => c.id === id);
+    if (!connection) {
+      return result;
+    }
+    // An import still running has the earlier sign-in: stop it, and start over with this one.
+    this.syncs.get(id)?.stop.abort();
+    this.syncs.delete(id);
+    if (!this.logins || !isApproved(connection)) {
+      return 'connected';
+    }
+    this.beginSync(store, this.logins, id);
+    return 'updating';
   }
 
   /** Checks the caller's own Medplum token: a person who is an admin of the token's household. */
@@ -413,6 +457,9 @@ export class Connections {
 const portalName = (fhirUrl: string) =>
   fhirUrl === EPIC_SANDBOX_FHIR_URL ? 'Epic test portal' : new URL(fhirUrl).hostname;
 
+/** Connections from before `approvedAt` was kept: records only ever came in when an admin chose it. */
+const isApproved = (c: Connection) => !!(c.approvedAt ?? c.lastSync);
+
 function summarize(c: Connection, sync: SyncState | undefined): ConnectionSummary {
   return {
     id: c.id,
@@ -421,6 +468,7 @@ function summarize(c: Connection, sync: SyncState | undefined): ConnectionSummar
     ...(c.portalPatientName ? { patientName: c.portalPatientName } : {}),
     connectedAt: c.connectedAt,
     signInEndsAt: c.accessTokenExpiresAt,
+    approved: isApproved(c),
     ...(sync?.progress ? { syncing: sync.progress } : {}),
     ...(c.lastSync ? { lastSync: c.lastSync } : {}),
     ...(sync && !sync.progress ? { syncFailed: true } : {}),
