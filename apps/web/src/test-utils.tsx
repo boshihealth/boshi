@@ -1,4 +1,4 @@
-import { MantineProvider } from '@mantine/core';
+import { MantineProvider, mergeThemeOverrides } from '@mantine/core';
 import type { MedplumClient } from '@medplum/core';
 import { MockClient } from '@medplum/mock';
 import { MedplumProvider } from '@medplum/react-hooks';
@@ -18,13 +18,23 @@ interface RenderOptions {
   path?: string;
 }
 
+/**
+ * The app's theme, but menus and pickers stay visible once open. Mantine hides them when their
+ * button seems to be out of view, and jsdom has no layout to tell, so tests failed at random.
+ * Animations are off too (see test-setup.ts).
+ */
+const testTheme = mergeThemeOverrides(theme, {
+  respectReducedMotion: true,
+  components: { Popover: { defaultProps: { hideDetached: false } } },
+});
+
 /** Renders a page with the same providers the app uses, for tests. */
 export function renderWithProviders(ui: ReactElement, options: RenderOptions = {}): RenderResult {
   const medplum = options.medplum ?? new MockClient();
   return render(
     <MemoryRouter initialEntries={[options.url ?? '/']}>
       <MedplumProvider medplum={medplum}>
-        <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver}>
+        <MantineProvider theme={testTheme} cssVariablesResolver={cssVariablesResolver}>
           <Routes>
             <Route path={options.path ?? '*'} element={ui} />
           </Routes>

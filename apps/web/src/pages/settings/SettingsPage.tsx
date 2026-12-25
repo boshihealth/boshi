@@ -5,6 +5,7 @@ import { AboutServer } from './AboutServer.tsx';
 import { ExportImport } from './ExportImport.tsx';
 import { HouseholdSettings } from './HouseholdSettings.tsx';
 import { MyHouseholds } from './MyHouseholds.tsx';
+import { PatientPortals } from './PatientPortals.tsx';
 import { PeopleSettings } from './PeopleSettings.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 import { UsageDataSettings } from './UsageDataSettings.tsx';
@@ -26,6 +27,7 @@ export function SettingsPage() {
       <SettingsSection>
         <PeopleSettings />
       </SettingsSection>
+      {canEdit && <PatientPortals />}
       <ExportImport />
       <UsageDataSettings canEdit={canEdit} />
       <AboutServer />

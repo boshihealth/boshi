@@ -156,10 +156,12 @@ export const ACCESS_POLICY_TAG_SYSTEM = `${BOSHI_FHIR_BASE}/CodeSystem/access-po
  * Tags for Boshi's own access policies (see the PRD: Key Logic 3, "Who sees whom").
  * - oneMember: one family member's records, for the member given as the policy's `patient` parameter.
  * - sharedRecords: household records that belong to no one member (doctors, clinics, forms).
+ * - connector: the connector service's own login, limited to health records.
  */
 export const AccessPolicyTags = {
   oneMember: { system: ACCESS_POLICY_TAG_SYSTEM, code: 'one-member' },
   sharedRecords: { system: ACCESS_POLICY_TAG_SYSTEM, code: 'shared-records' },
+  connector: { system: ACCESS_POLICY_TAG_SYSTEM, code: 'connector' },
 } as const;
 
 // --- Settings ---

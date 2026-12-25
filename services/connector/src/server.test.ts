@@ -1,0 +1,390 @@
+import { AccessPolicyTags } from '@boshi/fhir-model';
+import type { AccessPolicy } from '@medplum/fhirtypes';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { EPIC_SANDBOX_FHIR_URL } from './config.ts';
+import { Connections, type ConnectionList } from './connections.ts';
+import { buildConnectorPolicy } from './household-login.ts';
+import { Medplum } from './medplum.ts';
+import { createConnectorServer } from './server.ts';
+import { pkceChallenge } from './smart.ts';
+import { Store } from './store.ts';
+
+const WEB = 'http://localhost:8105';
+const MEDPLUM = 'http://medplum.test/';
+const PORTAL = 'https://portal.test/oauth2';
+
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+/** Stands in for both Medplum and the portal, as one `fetch`. All names and values are made up. */
+class FakeNetwork {
+  /** Admin and member tokens, with the household each is for. */
+  people: Record<string, { household: string; admin: boolean; user?: string }> = {
+    ann: { household: 'doe', admin: true },
+    bob: { household: 'doe', admin: false },
+    rae: { household: 'roe', admin: true },
+    bot: { household: 'doe', admin: true, user: 'ClientApplication/x' },
+  };
+  members: Record<string, string> = { jane: 'doe', sam: 'doe', max: 'roe' };
+  policies: AccessPolicy[] = [];
+  /** Software logins by client ID. */
+  clients = new Map<string, { household: string; secret: string; policy: string }>();
+  /** The portal: what the next sign-in returns, and the PKCE challenge it was started with. */
+  portalPatient = 'portal-1';
+  challenge = '';
+  tokenStatus = 200;
+  refreshToken: string | undefined;
+  portalDown = false;
+
+  readonly fetch: typeof fetch = async (input, init) => {
+    await Promise.resolve();
+    const url = new URL(input instanceof Request ? input.url : input);
+    const token = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '') ?? '';
+    const body = typeof init?.body === 'string' ? init.body : '';
+    return url.href.startsWith(MEDPLUM)
+      ? this.medplum(init?.method ?? 'GET', url, token, body)
+      : this.portal(url, token, new URLSearchParams(body));
+  };
+
+  private medplum(method: string, url: URL, token: string, body: string): Response {
+    if (url.pathname === '/oauth2/token') {
+      const form = new URLSearchParams(body);
+      const id = form.get('client_id') ?? '';
+      const ok = this.clients.get(id)?.secret === form.get('client_secret');
+      return ok ? json({ access_token: `limited:${id}` }) : json({}, 400);
+    }
+    const person = this.people[token];
+    const household = person?.household ?? this.clients.get(token.slice(8))?.household;
+    if (!household) {
+      return json({}, 401);
+    }
+    if (url.pathname === '/auth/me') {
+      return json({
+        project: { id: household },
+        membership: { admin: person?.admin, user: { reference: person?.user ?? `User/${token}` } },
+      });
+    }
+    const patient = /^\/fhir\/R4\/Patient\/(.+)$/.exec(url.pathname)?.[1];
+    if (patient) {
+      return this.members[patient] === household
+        ? json({ resourceType: 'Patient', id: patient })
+        : json({}, 404);
+    }
+    if (url.pathname.startsWith('/fhir/R4/AccessPolicy')) {
+      if (method === 'GET') {
+        expect(url.searchParams.get('_tag')).toBe(
+          `${AccessPolicyTags.connector.system}|${AccessPolicyTags.connector.code}`,
+        );
+        return json({ entry: this.policies.map((resource) => ({ resource })) });
+      }
+      const policy = { ...(JSON.parse(body) as AccessPolicy), id: 'policy-1' };
+      this.policies = [policy];
+      return json(policy, method === 'POST' ? 201 : 200);
+    }
+    if (method === 'POST' && url.pathname === `/admin/projects/${household}/client`) {
+      const id = `client-${String(this.clients.size + 1)}`;
+      const policy = (JSON.parse(body) as { accessPolicy: { reference: string } }).accessPolicy;
+      this.clients.set(id, { household, secret: `secret-${id}`, policy: policy.reference });
+      return json({ id, secret: `secret-${id}` }, 201);
+    }
+    return json({}, 404);
+  }
+
+  private portal(url: URL, token: string, form: URLSearchParams): Response {
+    if (this.portalDown) {
+      throw new TypeError('fetch failed');
+    }
+    if (url.href === `${EPIC_SANDBOX_FHIR_URL}/.well-known/smart-configuration`) {
+      return json({
+        authorization_endpoint: `${PORTAL}/authorize`,
+        token_endpoint: `${PORTAL}/token`,
+        code_challenge_methods_supported: ['S256'],
+      });
+    }
+    if (url.href === `${PORTAL}/token`) {
+      if (
+        this.tokenStatus !== 200 ||
+        form.get('code') !== 'good-code' ||
+        form.get('redirect_uri') !== `${WEB}/api/connector/callback` ||
+        pkceChallenge(form.get('code_verifier') ?? '') !== this.challenge
+      ) {
+        return json({ error: 'invalid_grant', error_description: 'secret detail' }, 400);
+      }
+      return json({
+        access_token: 'portal-access',
+        expires_in: 3600,
+        patient: this.portalPatient,
+        scope: 'patient/Patient.r',
+        refresh_token: this.refreshToken,
+      });
+    }
+    if (url.href.startsWith(`${EPIC_SANDBOX_FHIR_URL}/Patient/`) && token === 'portal-access') {
+      return json({
+        resourceType: 'Patient',
+        id: this.portalPatient,
+        name: [{ use: 'official', given: ['Pat'], family: 'Example' }],
+      });
+    }
+    return json({}, 401);
+  }
+}
+
+let dir: string;
+let server: Server | undefined;
+let network: FakeNetwork;
+let store: Store;
+let lines: string[];
+let clock: number;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'boshi-connector-'));
+  network = new FakeNetwork();
+  store = await Store.open(dir, randomBytes(32));
+  lines = [];
+  clock = Date.parse('2026-01-01T00:00:00Z');
+});
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => {
+    if (server) {
+      server.close(() => {
+        resolve();
+      });
+    } else {
+      resolve();
+    }
+  });
+  server = undefined;
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function start(options: { clientId?: string; requestsPerMinute?: number } = {}) {
+  const log = (line: string) => lines.push(line);
+  const connections = new Connections({
+    medplum: new Medplum(MEDPLUM, network.fetch),
+    webOrigin: WEB,
+    epicFhirUrl: EPIC_SANDBOX_FHIR_URL,
+    epicClientId: 'clientId' in options ? options.clientId : 'boshi-at-epic',
+    store,
+    fetch: network.fetch,
+    now: () => clock,
+    log,
+  });
+  server = createConnectorServer({ connections, webOrigin: WEB, log, ...options });
+  await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const call = (path: string, init: RequestInit = {}) =>
+    fetch(`http://127.0.0.1:${String(port)}/api/connector${path}`, { redirect: 'manual', ...init });
+  const as = (token: string) => ({ authorization: `Bearer ${token}` });
+  const list = async (token = 'ann') =>
+    (await (await call('/connections', { headers: as(token) })).json()) as ConnectionList;
+  const connect = (memberId: string, token = 'ann') =>
+    call('/connections', {
+      method: 'POST',
+      headers: { ...as(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ memberId }),
+    });
+  /** Starts a sign-in as the web app does; returns the portal's address and the browser's cookie. */
+  const begin = async (memberId = 'jane', token = 'ann') => {
+    const response = await connect(memberId, token);
+    expect(response.status).toBe(200);
+    const url = new URL(((await response.json()) as { url: string }).url);
+    network.challenge = url.searchParams.get('code_challenge') ?? '';
+    const setCookie = response.headers.get('set-cookie') ?? '';
+    return {
+      url,
+      setCookie,
+      cookie: setCookie.split(';')[0] ?? '',
+      state: url.searchParams.get('state') ?? '',
+    };
+  };
+  /** Comes back from the portal; returns the result the web app is told. */
+  const back = async (query: Record<string, string>, cookie: string) => {
+    const response = await call(`/callback?${new URLSearchParams(query).toString()}`, {
+      headers: { cookie },
+    });
+    expect(response.status).toBe(303);
+    const location = new URL(response.headers.get('location') ?? '');
+    expect(location.origin + location.pathname).toBe(`${WEB}/settings`);
+    return location.searchParams.get('portal');
+  };
+  return { call, as, list, connect, begin, back };
+}
+
+describe('connecting a portal', () => {
+  it('signs in, checks who was chosen, and shows no token', async () => {
+    const app = await start();
+    const { url, setCookie, cookie, state } = await app.begin();
+    expect(url.origin + url.pathname).toBe(`${PORTAL}/authorize`);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      response_type: 'code',
+      client_id: 'boshi-at-epic',
+      redirect_uri: `${WEB}/api/connector/callback`,
+      aud: EPIC_SANDBOX_FHIR_URL,
+      code_challenge_method: 'S256',
+      scope: 'launch/patient patient/Patient.r',
+    });
+    expect(setCookie).toContain('HttpOnly; SameSite=Lax');
+
+    expect(await app.back({ state, code: 'good-code' }, cookie)).toBe('connected');
+    const response = await app.call('/connections', { headers: app.as('ann') });
+    const text = await response.text();
+    expect(JSON.parse(text)).toEqual({
+      ready: true,
+      sandbox: true,
+      connections: [
+        {
+          id: expect.any(String) as string,
+          memberId: 'jane',
+          portalName: 'Epic test portal',
+          patientName: 'Pat Example',
+          connectedAt: '2026-01-01T00:00:00.000Z',
+          signInEndsAt: '2026-01-01T01:00:00.000Z',
+        },
+      ],
+    });
+    expect(text).not.toContain('portal-access');
+    // The other household sees nothing of it.
+    expect((await app.list('rae')).connections).toEqual([]);
+    // Nor does the log hold codes, states, tokens or names.
+    expect(lines.join('\n')).not.toMatch(
+      new RegExp(`good-code|${state}|portal-access|secret|Pat |jane`),
+    );
+  });
+
+  it('works once per sign-in, and only in the browser that started it', async () => {
+    const app = await start();
+    const { cookie, state } = await app.begin();
+    const query = { state, code: 'good-code' };
+    expect(await app.back(query, '')).toBe('expired');
+    expect(await app.back(query, 'boshi_portal_sign_in=someone-else')).toBe('expired');
+    expect((await app.list()).connections).toEqual([]);
+    expect(await app.back(query, cookie)).toBe('connected');
+    expect(await app.back(query, cookie)).toBe('expired');
+  });
+
+  it('gives up after ten minutes', async () => {
+    const app = await start();
+    const { cookie, state } = await app.begin();
+    clock += 10 * 60_000;
+    expect(await app.back({ state, code: 'good-code' }, cookie)).toBe('expired');
+  });
+
+  it('tells a cancelled sign-in from a failed one, and logs only the reason code', async () => {
+    const app = await start();
+    const first = await app.begin();
+    expect(await app.back({ state: first.state, error: 'access_denied' }, first.cookie)).toBe(
+      'cancelled',
+    );
+    network.tokenStatus = 400;
+    const second = await app.begin();
+    expect(await app.back({ state: second.state, code: 'good-code' }, second.cookie)).toBe(
+      'failed',
+    );
+    expect(lines).toContain('portal sign-in failed: token: HTTP 400 invalid_grant');
+    expect(lines.join()).not.toContain('secret detail');
+  });
+
+  it('replaces a member’s earlier sign-in, and won’t give one portal record to two members', async () => {
+    const app = await start();
+    for (const refreshToken of [undefined, 'portal-refresh']) {
+      network.refreshToken = refreshToken;
+      const { cookie, state } = await app.begin();
+      expect(await app.back({ state, code: 'good-code' }, cookie)).toBe('connected');
+    }
+    const { connections } = await app.list();
+    expect(connections).toHaveLength(1);
+    expect(connections[0]).not.toHaveProperty('signInEndsAt');
+
+    const sam = await app.begin('sam');
+    expect(await app.back({ state: sam.state, code: 'good-code' }, sam.cookie)).toBe(
+      'other-member',
+    );
+    expect((await app.list()).connections).toEqual(connections);
+  });
+
+  it('disconnects only the caller’s own household’s connection', async () => {
+    const app = await start();
+    const { cookie, state } = await app.begin();
+    await app.back({ state, code: 'good-code' }, cookie);
+    const id = (await app.list()).connections[0]?.id ?? '';
+    const remove = (token: string) =>
+      app.call(`/connections/${id}`, { method: 'DELETE', headers: app.as(token) });
+    expect((await remove('rae')).status).toBe(404);
+    expect((await remove('bob')).status).toBe(403);
+    expect((await remove('ann')).status).toBe(200);
+    expect(store.read().connections).toEqual([]);
+  });
+});
+
+describe('who may connect', () => {
+  it('needs a signed-in person who is a household admin', async () => {
+    const app = await start();
+    expect((await app.connect('jane', 'nobody')).status).toBe(401);
+    expect((await app.connect('jane', 'bob')).status).toBe(403);
+    expect((await app.connect('jane', 'bot')).status).toBe(403);
+    expect((await app.call('/connections')).status).toBe(401);
+    expect(network.clients.size).toBe(0);
+  });
+
+  it('only connects members of the admin’s own household', async () => {
+    const app = await start();
+    expect((await app.connect('max')).status).toBe(404);
+    expect((await app.connect('../../admin')).status).toBe(400);
+  });
+
+  it('says so when portals aren’t set up or don’t answer', async () => {
+    network.portalDown = true;
+    const app = await start();
+    expect((await app.connect('jane')).status).toBe(502);
+    await new Promise((resolve) => server?.close(resolve));
+    const unset = await start({ clientId: '' });
+    expect((await unset.list()).ready).toBe(false);
+    expect((await unset.connect('jane')).status).toBe(503);
+  });
+
+  it('limits how often it is called', async () => {
+    const app = await start({ requestsPerMinute: 1 });
+    expect((await app.call('/connections')).status).toBe(401);
+    expect((await app.call('/connections')).status).toBe(429);
+    expect((await app.call('/health')).status).toBe(200);
+  });
+});
+
+describe('the connector’s own login', () => {
+  it('is made once per household, even when two sign-ins start together', async () => {
+    const app = await start();
+    await Promise.all([app.begin('jane'), app.begin('sam')]);
+    await app.begin('max', 'rae');
+    expect([...network.clients.values()].map((c) => [c.household, c.policy])).toEqual([
+      ['doe', 'AccessPolicy/policy-1'],
+      ['roe', 'AccessPolicy/policy-1'],
+    ]);
+  });
+
+  it('is made again if someone removed it, and its limits are put back if changed', async () => {
+    const app = await start();
+    await app.begin();
+    network.clients.clear();
+    network.policies = [{ ...buildConnectorPolicy(), id: 'policy-1', resource: [] }];
+    await app.begin();
+    expect(network.clients.size).toBe(1);
+    expect(network.policies[0]?.resource).toEqual(buildConnectorPolicy().resource);
+  });
+
+  it('can’t touch logins, policies or settings, delete anything, or change who members are', () => {
+    const rules = buildConnectorPolicy().resource ?? [];
+    const types = rules.map((r) => r.resourceType);
+    for (const type of ['*', 'Project', 'ProjectMembership', 'AccessPolicy', 'User', 'Bot']) {
+      expect(types).not.toContain(type);
+    }
+    expect(types).not.toContain('ClientApplication');
+    expect(rules.every((r) => r.interaction && !r.interaction.includes('delete'))).toBe(true);
+    expect(rules.find((r) => r.resourceType === 'Patient')?.interaction).not.toContain('update');
+  });
+});

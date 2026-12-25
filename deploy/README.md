@@ -2,7 +2,7 @@
 
 Docker Compose for self-hosting Boshi Health: Medplum's published images (pinned version), Postgres, Valkey (a Redis-compatible cache), and, as they are built, Boshi's own services.
 
-> **Status:** early. Today this runs the Medplum backbone, Boshi's family web app and its accounts service; the connector service is not built yet.
+> **Status:** early. Today this runs the Medplum backbone, Boshi's family web app, its accounts service, and a first version of the connector service, which can sign in to Epic's test portal but doesn't bring in records yet.
 
 ## Quick start
 
@@ -13,7 +13,7 @@ cd deploy
 ./scripts/generate-env.sh      # creates .env with strong random secrets; asks for your admin email
                                # (run it again after updates: it only adds new values, never changes existing ones)
 docker compose up -d --build   # first start takes a few minutes while Medplum sets up its database
-docker compose ps              # wait until medplum-server, accounts and web show "healthy"
+docker compose ps              # wait until medplum-server, accounts, connector and web show "healthy"
 ```
 
 Then open Boshi at http://localhost:8105 and sign in with the admin email you chose; the password is `BOSHI_ADMIN_PASSWORD` in `deploy/.env`. The first sign-in starts setup (below).
@@ -30,7 +30,7 @@ Browsers only need one address: `BOSHI_WEB_ORIGIN`. To reach Boshi from other de
 
 ## Web app
 
-`web` serves Boshi's family web app (`apps/web`), built into a small nginx image (`docker compose up -d --build`). It runs as an unprivileged user, on a read-only file system, and forwards `/api/accounts/` to the accounts service and Medplum's API paths (`/fhir/`, `/auth/`, `/oauth2/`, `/admin/`, `/storage/`, …) to the Medplum server, so browsers only need the web app's address.
+`web` serves Boshi's family web app (`apps/web`), built into a small nginx image (`docker compose up -d --build`). It runs as an unprivileged user, on a read-only file system, and forwards `/api/accounts/` to the accounts service, `/api/connector/` to the connector, and Medplum's API paths (`/fhir/`, `/auth/`, `/oauth2/`, `/admin/`, `/storage/`, …) to the Medplum server, so browsers only need the web app's address.
 
 - **Address:** `BOSHI_WEB_PORT` (default 8105) on `BOSHI_BIND_ADDRESS`. `BOSHI_WEB_ORIGIN` (default `http://localhost:8105`) is the address family members type; invite and password links point there, and Medplum accepts calls from it.
 - **Medplum's public address is the web app's.** Medplum's `MEDPLUM_BASE_URL` is `BOSHI_WEB_ORIGIN`, so the links it makes (signed file links, sign-in) come back through the web app. Changing `BOSHI_WEB_ORIGIN` needs `docker compose up -d`; anyone signed in signs in again. Port 8103 stays open on this computer for Boshi's own services and the admin app (`BOSHI_SERVER_ORIGIN`).
@@ -55,6 +55,21 @@ That login only exists if Medplum first started without `BOSHI_ADMIN_EMAIL` and 
 - It listens on `BOSHI_ACCOUNTS_PORT` (default 8104), on `BOSHI_BIND_ADDRESS` only. The web app calls it at `/api/accounts`: the `web` service forwards it there, and in development Vite's dev server does the same (set `BOSHI_ACCOUNTS_PORT` in your shell too if you changed it), so no extra SSH tunnel is needed.
 
 To check it is running: `docker compose ps accounts` (should be healthy) and `docker compose logs accounts` (one line per request; no tokens, links or names are logged).
+
+## Connector service (patient portals)
+
+`connector` (`services/connector`) signs in to patient portals. Today it connects to Epic's public sandbox, which has only made-up patients, and stops there: it doesn't bring in records yet. Household admins use it from **Settings → Patient portals**.
+
+To turn it on:
+
+1. Register an app at <https://fhir.epic.com> with the redirect address `<BOSHI_WEB_ORIGIN>/api/connector/callback` (`http://localhost:8105/api/connector/callback` by default), as a public client.
+2. Run `bash deploy/scripts/add-connector-settings.sh` and paste the app's **Non-Production Client ID** when asked. It also makes the encryption key.
+3. `cd deploy && docker compose up -d --build`
+
+- **Portal tokens** are encrypted (AES-256-GCM) in the `connector-data` volume, never in Medplum. The key is `BOSHI_CONNECTOR_KEY` in `.env`; without it the tokens can't be read, and everyone connects their portals again.
+- **Limited login:** the first time an admin connects a portal in a household, the service makes itself a Medplum login there with that admin's rights. It can read, add and update health records, but not delete them, and can't reach logins, access policies or settings. In Medplum's admin app it is the client called "Boshi connector". The service never holds the super-admin client.
+- **Port:** `BOSHI_CONNECTOR_PORT` (default 8106) on `BOSHI_BIND_ADDRESS`; browsers reach it at `/api/connector` through the `web` service.
+- **Problems:** `docker compose logs connector` gives the reason a portal sign-in failed, without codes, tokens or names.
 
 ## Usage data
 

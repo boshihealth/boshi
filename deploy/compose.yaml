@@ -213,8 +213,52 @@ services:
       retries: 3
       start_period: 10s
 
+  # Boshi's connector service (services/connector): signs in to patient portals (Epic MyChart). It
+  # keeps portal tokens encrypted in its own volume, apart from the health records, and makes its
+  # own limited login in each household. It never gets the super-admin client. Without the two
+  # settings below it runs but says portals aren't set up (deploy/scripts/add-connector-settings.sh).
+  connector:
+    build:
+      context: ..
+      dockerfile: services/connector/Dockerfile
+    image: boshi/connector:dev
+    restart: unless-stopped
+    depends_on:
+      medplum-server:
+        condition: service_healthy
+    ports:
+      - '${BOSHI_BIND_ADDRESS:-127.0.0.1}:${BOSHI_CONNECTOR_PORT:-8106}:8106'
+    environment:
+      BOSHI_CONNECTOR_HOST: 0.0.0.0
+      BOSHI_CONNECTOR_PORT: 8106
+      BOSHI_CONNECTOR_DATA_DIR: /data
+      BOSHI_CONNECTOR_MEDPLUM_URL: http://medplum-server:8103/
+      # Portals send people back to this address, which must match the one registered with them.
+      BOSHI_CONNECTOR_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}
+      BOSHI_CONNECTOR_KEY: ${BOSHI_CONNECTOR_KEY:-}
+      BOSHI_EPIC_CLIENT_ID: ${BOSHI_EPIC_CLIENT_ID:-}
+      # Epic's sandbox (made-up patients) unless set.
+      BOSHI_EPIC_FHIR_URL: ${BOSHI_EPIC_FHIR_URL:-}
+    volumes:
+      - connector-data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:8106/api/connector/health").then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Boshi's family web app (apps/web), incl. first-run setup: nginx serves the built app and
-  # forwards /api/accounts/ to the accounts service and Medplum's API paths (/fhir/, /auth/, …)
+  # forwards /api/accounts/ and /api/connector/ to those services and Medplum's API paths (/fhir/, /auth/, …)
   # to the Medplum server. Browsers only ever need this one address (BOSHI_WEB_ORIGIN).
   web:
     build:
@@ -242,9 +286,8 @@ services:
       retries: 3
       start_period: 5s
 
-  # Coming next (not built yet):
-  #   connector  - connector service running the connector plugins (services/connector)
-
 volumes:
   postgres-data:
   binary-data:
+  # Encrypted portal tokens. Useless without BOSHI_CONNECTOR_KEY, so back up .env as well.
+  connector-data:

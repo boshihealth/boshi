@@ -5,7 +5,9 @@ import { afterEach } from 'vitest';
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: (query: string) => ({
-    matches: false,
+    // Animations off (with the test theme's respectReducedMotion): their timers could go off after
+    // a test file had finished, which fails the whole run.
+    matches: query.includes('prefers-reduced-motion'),
     media: query,
     onchange: null,
     addListener: () => undefined,

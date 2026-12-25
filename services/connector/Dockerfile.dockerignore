@@ -1,0 +1,8 @@
+# Build context is the repo root: send only what the connector image copies.
+*
+!packages/fhir-model/package.json
+!packages/fhir-model/src
+!packages/phr/package.json
+!packages/phr/src
+!services/connector/package.json
+!services/connector/src

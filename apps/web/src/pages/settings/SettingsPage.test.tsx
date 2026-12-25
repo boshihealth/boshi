@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test-utils.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 
-// People, and export and import, are built and tested separately.
+// People, patient portals, and export and import, are built and tested separately.
 vi.mock('./PeopleSettings.tsx', () => ({ PeopleSettings: () => <h3>People</h3> }));
+vi.mock('./PatientPortals.tsx', () => ({ PatientPortals: () => <h3>Patient portals</h3> }));
 vi.mock('./ExportImport.tsx', () => ({ ExportImport: () => <h3>Export and import</h3> }));
 // MockClient has no capability statement to read the server version from.
 vi.mock('../../settings/serverInfo.ts', async (importOriginal) => ({
@@ -26,6 +27,7 @@ describe('SettingsPage', () => {
     renderWithProviders(<SettingsPage />, { medplum: adminClient() });
     expect(screen.getByRole('heading', { name: 'Household' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'People' })).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Patient portals' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'Usage data' })).toBeDefined();
     expect(await screen.findByText('Health information of any kind')).toBeDefined();
     expect(await screen.findByText('5.3.1')).toBeDefined();

@@ -1,0 +1,20 @@
+{
+  "name": "@boshi/connector",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Boshi connector service: signs in to patient portals and keeps their tokens encrypted, apart from the health records.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@boshi/fhir-model": "*",
+    "@boshi/phr": "*"
+  },
+  "devDependencies": {
+    "@medplum/fhirtypes": "5.3.1"
+  }
+}

@@ -42,9 +42,26 @@ export interface LoginStatus {
  * with Medplum that they are an admin of the household that token is for (or, under /me, that
  * the request is about themselves).
  */
-export async function callAccounts<T>(
+export function callAccounts<T>(
   medplum: MedplumClient,
   method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  return callBoshiService(
+    medplum,
+    { base: ACCOUNTS_BASE, unreachable: UNREACHABLE },
+    method,
+    path,
+    body,
+  );
+}
+
+/** Calls one of Boshi's own services with the signed-in person's Medplum token. */
+export async function callBoshiService<T>(
+  medplum: MedplumClient,
+  service: { base: string; unreachable: string },
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<T> {
@@ -55,7 +72,7 @@ export async function callAccounts<T>(
   }
   let response: Response;
   try {
-    response = await fetch(`${ACCOUNTS_BASE}${path}`, {
+    response = await fetch(`${service.base}${path}`, {
       method,
       headers: {
         authorization: `Bearer ${token}`,
@@ -65,7 +82,7 @@ export async function callAccounts<T>(
       cache: 'no-store',
     });
   } catch {
-    throw new AccountsApiError(0, 'unreachable', UNREACHABLE);
+    throw new AccountsApiError(0, 'unreachable', service.unreachable);
   }
   const text = await response.text();
   let parsed: unknown;
@@ -78,7 +95,7 @@ export async function callAccounts<T>(
     const error = parsed as { error?: string; message?: string } | undefined;
     if (!error?.message) {
       // Not the service's own answer: the proxy couldn't reach it.
-      throw new AccountsApiError(response.status, 'unreachable', UNREACHABLE);
+      throw new AccountsApiError(response.status, 'unreachable', service.unreachable);
     }
     throw new AccountsApiError(response.status, error.error ?? 'error', error.message);
   }
