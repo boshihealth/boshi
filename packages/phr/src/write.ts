@@ -86,18 +86,35 @@ export function writeOrder(items: ImportItem[]): ImportItem[][] {
   return groups;
 }
 
-/** Packs groups into batches of about `size` records, never splitting a group. */
-export function packGroups(groups: ImportItem[][], size = 100): ImportItem[][] {
-  const batches: ImportItem[][] = [];
-  let current: ImportItem[] = [];
+/**
+ * Packs groups into batches of about `size` records, still as groups. Records only point to ones in
+ * earlier batches (or their own group), so by the time a record is saved it is known whether the
+ * server took what it points to.
+ */
+export function packGroups(groups: ImportItem[][], size = 100): ImportItem[][][] {
+  const levels: ImportItem[][][] = [];
+  const levelOf = new Map<string, number>();
   for (const group of groups) {
-    if (current.length > 0 && current.length + group.length > size) {
-      batches.push(current);
-      current = [];
-    }
-    current = [...current, ...group];
+    const level = Math.max(
+      0,
+      ...group.flatMap((item) => item.refs.map((key) => (levelOf.get(key) ?? -1) + 1)),
+    );
+    group.forEach((item) => levelOf.set(item.key, level));
+    (levels[level] ??= []).push(group);
   }
-  return current.length > 0 ? [...batches, current] : batches;
+  return levels.flatMap((level) => {
+    const batches: ImportItem[][][] = [];
+    let used = Infinity;
+    for (const group of level) {
+      if (used + group.length > size) {
+        batches.push([]);
+        used = 0;
+      }
+      batches.at(-1)?.push(group);
+      used += group.length;
+    }
+    return batches;
+  });
 }
 
 export type ImportAction = 'create' | 'update' | 'unchanged';

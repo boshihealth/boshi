@@ -1,44 +1,13 @@
 import { Alert, Button, Group, Modal, Progress, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import type { PortalConnection, SyncResult } from '../../portals/connector-api.ts';
-
-/** Plain names for the kinds of records a portal has. */
-const KINDS: Record<string, string> = {
-  AllergyIntolerance: 'allergies',
-  CarePlan: 'care plans',
-  CareTeam: 'care teams',
-  Condition: 'conditions',
-  Coverage: 'insurance',
-  Device: 'implants and devices',
-  DiagnosticReport: 'test reports',
-  DocumentReference: 'documents',
-  Encounter: 'visits',
-  Goal: 'goals',
-  Immunization: 'vaccines',
-  Location: 'places',
-  Medication: 'medicines',
-  MedicationDispense: 'pharmacy fills',
-  MedicationRequest: 'medicines',
-  Observation: 'test results and measurements',
-  Organization: 'clinics',
-  Practitioner: 'doctors',
-  PractitionerRole: 'doctors',
-  Procedure: 'procedures',
-  ServiceRequest: 'orders and referrals',
-  Specimen: 'lab samples',
-};
+import { kindsOf } from '../../transfer/record-kinds.ts';
 
 const dateTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 const kinds = (result: SyncResult, ...reasons: SyncResult['problems'][number]['reason'][]) =>
-  [
-    ...new Set(
-      result.problems
-        .filter((p) => reasons.includes(p.reason))
-        .map((p) => KINDS[p.type] ?? 'other records'),
-    ),
-  ].join(', ');
+  kindsOf(result.problems.filter((p) => reasons.includes(p.reason)).map((p) => p.type));
 
 interface ConnectionCardProps {
   connection: PortalConnection;

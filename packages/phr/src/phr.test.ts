@@ -186,7 +186,7 @@ function run(p: ImportPlan, existing = new Map<string, ExistingMatch>(), size = 
   const written: Resource[] = [];
   const actions: Record<string, string> = {};
   for (const batch of packGroups(writeOrder(p.items), size)) {
-    const resolved = resolveBatch(batch, state, newId);
+    const resolved = resolveBatch(batch.flat(), state, newId);
     for (const r of resolved) {
       actions[r.item.key] = r.action;
     }
@@ -233,7 +233,7 @@ describe('writing an import', () => {
     const loop = { ...visit, partOf: { reference: 'Encounter/v2' } };
     const other = { ...visit, id: 'v2', partOf: { reference: 'Encounter/visit' } };
     const groups = packGroups(writeOrder(plan(jane, loop, other).items), 1);
-    expect(groups.map((g) => g.length)).toEqual([2]);
+    expect(groups.map((g) => g.flat().length)).toEqual([2]);
   });
 
   it('notes who imported the records, and from which file', () => {

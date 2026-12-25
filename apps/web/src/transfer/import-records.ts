@@ -1,26 +1,23 @@
 import { newUuid } from '@boshi/forms';
 import {
   attachmentsOf,
-  batchTransaction,
   findExisting,
   inTurns,
-  packGroups,
   planImport,
-  recordResults,
-  resolveBatch,
+  saveRecords,
   startState,
   staysInline,
-  writeOrder,
   type ParsedFile,
+  type SaveResult,
 } from '@boshi/phr';
-import { createReference, type MedplumClient } from '@medplum/core';
+import { createReference, OperationOutcomeError, type MedplumClient } from '@medplum/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { base64ToBlob } from './files.ts';
 
-export interface ImportCounts {
-  added: number;
-  updated: number;
-  unchanged: number;
+/** The id Medplum gives the answer to a request that is too big. */
+const TOO_LARGE = 'content-too-large';
+
+export interface ImportCounts extends SaveResult {
   /** Records in the file that weren't brought in. */
   skipped: number;
 }
@@ -35,8 +32,9 @@ export interface ImportRequest {
 }
 
 /**
- * Brings a file's records in for one member, as the signed-in person. Saved in batches, each all
- * or nothing; if one fails, importing the file again carries on without adding copies.
+ * Brings a file's records in for one member, as the signed-in person. Leaves out single
+ * records the server refuses; if the import stops, importing the file again carries on without
+ * adding copies.
  */
 export async function importRecords(
   medplum: MedplumClient,
@@ -63,46 +61,56 @@ export async function importRecords(
     }),
   );
 
-  const counts: ImportCounts = { added: 0, updated: 0, unchanged: 0, skipped: plan.skipped.length };
-  let done = 0;
-  onProgress?.(0, plan.items.length);
-  for (const batch of packGroups(writeOrder(plan.items))) {
-    const resolved = resolveBatch(batch, state, newUuid);
-    const files = resolved
-      .filter((r) => r.action !== 'unchanged')
-      .flatMap((r) => attachmentsOf(r.resource))
-      .filter((a) => a.data && !staysInline(a));
-    await inTurns(files, async (attachment) => {
-      const contentType = attachment.contentType ?? 'application/octet-stream';
-      const stored = await medplum.createAttachment({
-        data: base64ToBlob(attachment.data ?? '', contentType),
-        contentType,
-        securityContext: createReference(member),
-        ...(attachment.title ? { filename: attachment.title } : {}),
+  /** Files stored in this run: a batch that is sent again doesn't store them twice. */
+  const stored = new Map<string, string>();
+  const saved = await saveRecords(plan.items, {
+    state,
+    author: createReference(profile),
+    fileName,
+    newId: newUuid,
+    onProgress,
+    prepare: async (batch) => {
+      const files = batch
+        .filter((r) => r.action !== 'unchanged')
+        .flatMap((r) =>
+          attachmentsOf(r.resource).map((attachment, i) => ({
+            attachment,
+            key: `${r.item.key} ${String(i)}`,
+          })),
+        )
+        .filter(({ attachment: a }) => a.data && !staysInline(a));
+      await inTurns(files, async ({ attachment, key }) => {
+        const contentType = attachment.contentType ?? 'application/octet-stream';
+        const url =
+          stored.get(key) ??
+          (
+            await medplum.createAttachment({
+              data: base64ToBlob(attachment.data ?? '', contentType),
+              contentType,
+              securityContext: createReference(member),
+              ...(attachment.title ? { filename: attachment.title } : {}),
+            })
+          ).url;
+        if (!url) {
+          throw new Error("A file couldn't be stored.");
+        }
+        stored.set(key, url);
+        attachment.url = url;
+        delete attachment.data;
       });
-      if (!stored.url) {
-        throw new Error("A file couldn't be stored.");
+    },
+    send: async (transaction) => {
+      try {
+        return await medplum.executeBatch(transaction);
+      } catch (err) {
+        // Anything else can be an outage: the client reports those as bad requests too.
+        if (err instanceof OperationOutcomeError && err.outcome.id === TOO_LARGE) {
+          return undefined;
+        }
+        throw err;
       }
-      attachment.url = stored.url;
-      delete attachment.data;
-    });
-    const transaction = batchTransaction(resolved, {
-      author: createReference(profile),
-      now: new Date().toISOString(),
-      fileName,
-    });
-    if (transaction) {
-      recordResults(resolved, await medplum.executeBatch(transaction), state);
-    }
-    for (const { item, action } of resolved) {
-      // Notes on where records came from aren't records to the family.
-      if (item.resourceType !== 'Provenance') {
-        counts[action === 'create' ? 'added' : action === 'update' ? 'updated' : 'unchanged'] += 1;
-      }
-    }
-    done += batch.length;
-    onProgress?.(done, plan.items.length);
-  }
+    },
+  });
   medplum.invalidateAll();
-  return counts;
+  return { ...saved, skipped: plan.skipped.length };
 }

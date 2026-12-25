@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { formatBirthDate, memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
 import { importRecords, type ImportCounts } from '../../transfer/import-records.ts';
+import { kindsOf } from '../../transfer/record-kinds.ts';
 
 /** "Jane Doe, born Apr 30, 2018" */
 const describe = (name: string, birthDate: string | undefined) =>
@@ -143,6 +144,13 @@ export function ImportModal({ onClose }: { onClose: () => void }) {
               Left out {records(counts.skipped)} that belong to someone else or aren&apos;t health
               records.
             </Text>
+          )}
+          {counts.notSaved.length > 0 && (
+            <Alert color="yellow">
+              {records(counts.notSaved.length)} couldn&apos;t be saved, because the server
+              didn&apos;t accept what&apos;s in them ({kindsOf(counts.notSaved)}). Keep the file if
+              you need them.
+            </Alert>
           )}
           <Group justify="flex-end">
             <Button onClick={onClose}>Done</Button>

@@ -1,8 +1,11 @@
 import { sourceUri } from '@boshi/fhir-model';
 import { parseRecordsFile } from '@boshi/phr';
 import {
+  badRequest,
+  contentTooLarge,
   indexSearchParameterBundle,
   indexStructureDefinitionBundle,
+  OperationOutcomeError,
   type MedplumClient,
 } from '@medplum/core';
 import { readJson, SEARCH_PARAMETER_BUNDLE_FILES } from '@medplum/definitions';
@@ -87,6 +90,27 @@ async function household() {
   return { medplum, jane };
 }
 
+/** Makes the server refuse visits: on their own, as Medplum does, or with their whole batch. */
+function refuseVisits(medplum: MockClient, whole = false) {
+  const real = medplum.executeBatch.bind(medplum);
+  vi.spyOn(medplum, 'executeBatch').mockImplementation(async (bundle) => {
+    const entry = bundle.entry ?? [];
+    const refused = entry.map((e) => e.resource?.resourceType === 'Encounter');
+    if (!refused.includes(true)) {
+      return real(bundle);
+    }
+    if (whole) {
+      throw new OperationOutcomeError(contentTooLarge('Too big'));
+    }
+    const reply = await real({ ...bundle, entry: entry.filter((_, i) => !refused[i]) });
+    const others = [...(reply.entry ?? [])];
+    return {
+      ...reply,
+      entry: refused.map((no) => (no ? { response: { status: '400' } } : (others.shift() ?? {}))),
+    };
+  });
+}
+
 const count = async (medplum: MedplumClient, type: 'Observation' | 'Encounter', p: Patient) =>
   (await medplum.searchResources(type, { patient: `Patient/${p.id ?? ''}` }, NO_CACHE)).length;
 
@@ -121,6 +145,7 @@ describe('Export and import', () => {
       updated: 0,
       unchanged: 0,
       skipped: 0,
+      notSaved: [],
     });
     const patient = `Patient/${newJane.id}`;
     const [weight] = await to.searchResources('Observation', { patient }, NO_CACHE);
@@ -171,6 +196,35 @@ describe('Export and import', () => {
     expect(await count(to, 'Encounter', second)).toBe(1);
   });
 
+  it.each([false, true])('leaves out only a refused record (whole batch: %s)', async (whole) => {
+    const { medplum: from, jane } = await household();
+    const { bundle } = await exportRecords(from, [jane]);
+    const to = new MockClient();
+    const member = await addMember(to, 'Jane', '2018-04-30');
+    refuseVisits(to, whole);
+    const upload = vi.spyOn(to, 'createAttachment');
+    const file = parseRecordsFile(JSON.stringify(bundle));
+    const request = { file, fileName: 'f', member };
+    expect(await importRecords(to, request)).toMatchObject({ added: 4, notSaved: ['Encounter'] });
+    expect(upload).toHaveBeenCalledTimes(1);
+    const patient = `Patient/${member.id}`;
+    const [weight] = await to.searchResources('Observation', { patient }, NO_CACHE);
+    expect(weight?.encounter).toEqual({ display: 'Not in the imported file' });
+    expect(await importRecords(to, request)).toMatchObject({ added: 0, updated: 0, unchanged: 4 });
+  });
+
+  it('stops when the server has trouble, instead of calling the records bad', async () => {
+    const { medplum: from, jane } = await household();
+    const { bundle } = await exportRecords(from, [jane]);
+    const to = new MockClient();
+    const member = await addMember(to, 'Jane', '2018-04-30');
+    // What the client makes of a gateway's "502 Bad Gateway" page.
+    const outage = new OperationOutcomeError(badRequest('Unknown error'));
+    vi.spyOn(to, 'executeBatch').mockRejectedValue(outage);
+    const file = parseRecordsFile(JSON.stringify(bundle));
+    await expect(importRecords(to, { file, fileName: 'f', member })).rejects.toBe(outage);
+  });
+
   it('exports nothing if a document cannot be read', async () => {
     const { medplum, jane } = await household();
     vi.spyOn(medplum, 'download').mockRejectedValue(new Error('offline'));
@@ -199,12 +253,13 @@ describe('Export and import', () => {
     expect(parseRecordsFile(text ?? '').patients[0]?.name).toBe('Jane Doe');
   });
 
-  it('shows whose records a file has, picks the same member, and imports', async () => {
+  it('shows whose records a file has, picks the same member, imports, and says what was left out', async () => {
     const user = userEvent.setup();
     const { medplum: from, jane } = await household();
     const { bundle } = await exportRecords(from, [jane]);
     const medplum = new MockClient();
     const member = await addMember(medplum, 'Jane', '2018-04-30');
+    refuseVisits(medplum);
     renderWithProviders(
       <MembersProvider>
         <ExportImport />
@@ -229,7 +284,8 @@ describe('Export and import', () => {
       'Jane Doe',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Import' }));
-    expect(await screen.findByText('Added 5 records to Jane Doe.')).toBeDefined();
+    expect(await screen.findByText('Added 4 records to Jane Doe.')).toBeDefined();
+    expect(screen.getByText(/1 record couldn't be saved.*\(visits\)/)).toBeDefined();
     expect(await count(medplum, 'Observation', member)).toBe(1);
   });
 });
