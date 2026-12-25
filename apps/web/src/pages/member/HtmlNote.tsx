@@ -6,6 +6,7 @@ import type { FramedNote } from '../../member/html-note.ts';
  * A portal's note as the portal made it: its own layout and pictures. The frame's sandbox lets
  * nothing in it run. `allow-same-origin` is only there so Boshi can measure the note and make the
  * frame as tall as it is; never add `allow-scripts` to it, as together they undo the sandbox.
+ * The two popup permissions let a tapped link open in a normal tab of its own.
  */
 export function HtmlNote({ note, title }: { note: FramedNote; title: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -45,7 +46,7 @@ export function HtmlNote({ note, title }: { note: FramedNote; title: string }) {
       <iframe
         ref={frame}
         title={title}
-        sandbox="allow-same-origin"
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         srcDoc={note.html}
         onLoad={() => {
           setLoads((n) => n + 1);

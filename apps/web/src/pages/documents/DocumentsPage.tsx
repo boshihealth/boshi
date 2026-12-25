@@ -282,6 +282,7 @@ export function DocumentsPage() {
         <DocumentViewer
           key={open.id}
           doc={open}
+          memberName={memberDisplayName(member)}
           onClose={closeDocument}
           onEdit={() => {
             setStep('edit');

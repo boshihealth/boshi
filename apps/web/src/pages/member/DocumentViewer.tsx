@@ -14,8 +14,9 @@ import {
 import { useMediaQuery } from '@mantine/hooks';
 import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
-import { IconPencil, IconTrash } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { notifications } from '@mantine/notifications';
+import { IconPencil, IconPrinter, IconTrash } from '@tabler/icons-react';
+import { useEffect, useRef, useState } from 'react';
 import { parseCda, type CdaDocument } from '../../member/ccda.ts';
 import {
   bestAttachment,
@@ -27,7 +28,8 @@ import {
   hasFile,
 } from '../../member/documents.ts';
 import { frameNote, type FramedNote } from '../../member/html-note.ts';
-import { documentItem, formatRecordDate } from '../../member/records.ts';
+import { openToPrint, printPage } from '../../member/print.ts';
+import { documentItem, documentTypeLabel, formatRecordDate } from '../../member/records.ts';
 import { base64ToBlob, isOwnFile } from '../../transfer/files.ts';
 import { CcdView } from './CcdView.tsx';
 import { HtmlNote } from './HtmlNote.tsx';
@@ -55,11 +57,14 @@ type ViewState =
  */
 export function DocumentViewer({
   doc,
+  memberName,
   onClose,
   onEdit,
   onRemove,
 }: {
   doc: DocumentReference;
+  /** Whose document it is, for the top of a printed copy. */
+  memberName: string;
   onClose: () => void;
   onEdit?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
@@ -69,6 +74,25 @@ export function DocumentViewer({
   const [state, setState] = useState<ViewState>({ status: 'loading' });
   const item = documentItem(doc);
   const changeable = canChangeDocument(doc);
+  /** The words of a health summary or text note, as shown. */
+  const readable = useRef<HTMLDivElement>(null);
+
+  function print(note: FramedNote | undefined) {
+    const details = [
+      { label: 'Patient', value: memberName },
+      { label: 'Type', value: documentTypeLabel(doc.type) },
+      { label: 'Date', value: formatRecordDate(item.date) },
+      { label: 'From', value: documentFrom(doc).join(', ') },
+      { label: 'Source', value: item.source?.replace(/^From /, '') },
+    ].flatMap(({ label, value }) => (value ? [{ label, value }] : []));
+    const html = note?.html ?? `<!DOCTYPE html>${readable.current?.innerHTML ?? ''}`;
+    if (!openToPrint(printPage(item.title, details, html))) {
+      notifications.show({
+        color: 'red',
+        message: 'Your browser blocked the page to print. Allow pop-ups for Boshi and try again.',
+      });
+    }
+  }
 
   useEffect(() => {
     // An object, not a plain flag, so the checks after each await read its current value.
@@ -172,7 +196,9 @@ export function DocumentViewer({
             {state.kind === 'pdf' && <PdfPages data={state.blob} title={item.title} />}
             {state.kind === 'xml' &&
               (state.ccd ? (
-                <CcdView doc={state.ccd} />
+                <div ref={readable}>
+                  <CcdView doc={state.ccd} />
+                </div>
               ) : (
                 <Text size="sm">
                   This file is not a health summary we can show here. You can download it.
@@ -180,16 +206,31 @@ export function DocumentViewer({
               ))}
             {state.note && <HtmlNote note={state.note} title={item.title} />}
             {state.kind === 'text' && (
-              <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                {state.text}
-              </Text>
+              <div ref={readable}>
+                <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  {state.text}
+                </Text>
+              </div>
             )}
             {state.kind === 'other' && (
               <Text size="sm">We can't show this kind of file here. You can download it.</Text>
             )}
-            <Anchor href={state.url} download={state.fileName} size="sm">
-              Download a copy
-            </Anchor>
+            <Group gap="md">
+              {(state.note ?? state.ccd ?? state.text) !== undefined && (
+                <Button
+                  variant="default"
+                  leftSection={<IconPrinter size={16} />}
+                  onClick={() => {
+                    print(state.note);
+                  }}
+                >
+                  Print or save as PDF
+                </Button>
+              )}
+              <Anchor href={state.url} download={state.fileName} size="sm">
+                Download a copy
+              </Anchor>
+            </Group>
           </>
         )}
         {(onEdit ?? onRemove) && (

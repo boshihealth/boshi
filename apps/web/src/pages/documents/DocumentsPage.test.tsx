@@ -255,6 +255,7 @@ describe('DocumentsPage', () => {
     const page = `<html><head><style>p{}</style></head><body><h2>Plan</h2>
       <p onclick="x()">Rest and <b>fluids</b>.<script>alert(1)</script></p>
       <img src="https://tracker.test/x.png"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><a href="javascript:x()">More</a>
+      <a href="https://clinic.test/plan" target="_top">Clinic</a><a href="/portal">Portal</a>
       <table><tr><td colspan="2">Temp</td></tr></table></body></html>`;
     const download = vi
       .spyOn(medplum, 'download')
@@ -271,12 +272,18 @@ describe('DocumentsPage', () => {
     const frame = await within(dialog).findByTitle('Progress note');
     expect(download).toHaveBeenCalledWith('Binary/page');
     // Without allow-scripts, no script, onclick or javascript: link in the note can run.
-    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin');
+    expect(frame.getAttribute('sandbox')).toBe(
+      'allow-same-origin allow-popups allow-popups-to-escape-sandbox',
+    );
     const shown = new DOMParser().parseFromString(frame.getAttribute('srcdoc') ?? '', 'text/html');
     expect(shown.head.firstElementChild?.getAttribute('content')).toContain("default-src 'none'");
     expect(shown.querySelector('h2')?.textContent).toBe('Plan');
     expect(shown.querySelector('img[src^="data:"]')).not.toBeNull();
-    expect(shown.querySelector('[href]')).toBeNull();
+    // Only a link to a website works, in a tab of its own.
+    const links = Array.from(shown.querySelectorAll('[href]'));
+    expect(links.map((a) => a.outerHTML)).toEqual([
+      '<a href="https://clinic.test/plan" target="_blank" rel="noopener noreferrer">Clinic</a>',
+    ]);
     expect(within(dialog).getByText(/1 picture isn't shown/)).toBeDefined();
     // Opened by mistake, the copy must not run as a page of Boshi's.
     expect(created.map((b) => b.type)).toEqual(['application/octet-stream']);
@@ -287,6 +294,30 @@ describe('DocumentsPage', () => {
     // The copy is the portal's own file, with nothing left out.
     expect(created[0]?.size).toBe(new Blob([page]).size);
     expect(within(dialog).getByText(/Oct 12, 2026 · Dr\. Lin · Test: Clinic/)).toBeDefined();
+
+    // Printed, it says whose it is, when and who it is from, above the note.
+    let printed = '';
+    const tab = {
+      document: {
+        readyState: 'complete',
+        write: (html: string) => (printed = html),
+        close: vi.fn(),
+      },
+      focus: vi.fn(),
+      print: vi.fn(),
+    };
+    const opened = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    await user.click(within(dialog).getByRole('button', { name: 'Print or save as PDF' }));
+    expect(tab.print).toHaveBeenCalledOnce();
+    opened.mockRestore();
+    const paper = new DOMParser().parseFromString(printed, 'text/html');
+    const words = paper.body.textContent;
+    expect(words).toMatch(
+      /Patient: Hana Sato.*Date: Oct 12, 2026.*From: Dr\. Lin, Test: Clinic.*Plan/s,
+    );
+    expect(paper.querySelector('img[src^="data:"]')).not.toBeNull();
+    expect(paper.querySelector('script, iframe, [onclick]')).toBeNull();
+    expect(paper.head.innerHTML).toContain("default-src 'none'");
   }, 20_000);
 
   it('says so when a portal listed a document without its file', async () => {
