@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { SyncResult } from './sync.ts';
 
 /** The connector's own Medplum login in one household, limited to health records. */
 export interface HouseholdLogin {
@@ -26,6 +27,8 @@ export interface Connection {
   accessTokenExpiresAt: string;
   refreshToken?: string;
   connectedAt: string;
+  /** The last time records were brought in, all the way through. */
+  lastSync?: SyncResult & { at: string };
 }
 
 export interface StoreData {

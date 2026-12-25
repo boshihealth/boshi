@@ -17,8 +17,30 @@ export interface PortalConnection {
   /** The person's name in the portal. */
   patientName?: string;
   connectedAt: string;
-  /** When the portal needs a new sign-in; missing when Boshi renews it. ISO date-time. */
-  signInEndsAt?: string;
+  /** When the portal needs a new sign-in. ISO date-time. */
+  signInEndsAt: string;
+  /** Records are being brought in right now. */
+  syncing?: { step: 'reading' | 'saving'; done?: number; total?: number };
+  lastSync?: SyncResult;
+  /** The last try stopped with an error. */
+  syncFailed?: boolean;
+}
+
+/** How bringing records in went. */
+export interface SyncResult {
+  /** ISO date-time. */
+  at: string;
+  added: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  /** Kinds of records (FHIR types) that didn't fully come in. */
+  problems: {
+    type: string;
+    reason: 'not-available' | 'failed' | 'not-saved' | 'file-missing';
+  }[];
+  /** The portal's sign-in ended before everything was read. */
+  signInEnded: boolean;
 }
 
 export interface ConnectionList {
@@ -43,6 +65,10 @@ export async function startConnection(medplum: MedplumClient, memberId: string):
   );
   return url;
 }
+
+/** Starts bringing a connection's records in; `loadConnections` then tells how it is going. */
+export const bringInRecords = (medplum: MedplumClient, id: string): Promise<unknown> =>
+  callBoshiService(medplum, CONNECTOR, 'POST', `/connections/${encodeURIComponent(id)}/sync`);
 
 export const disconnectPortal = (medplum: MedplumClient, id: string): Promise<unknown> =>
   callBoshiService(medplum, CONNECTOR, 'DELETE', `/connections/${encodeURIComponent(id)}`);

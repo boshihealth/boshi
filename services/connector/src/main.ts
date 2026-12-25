@@ -1,4 +1,5 @@
-// Boshi connector service: signs in to patient portals and keeps their tokens encrypted.
+// Boshi connector service: signs in to patient portals, brings records in, and keeps the portals'
+// tokens encrypted.
 // Settings come from the environment (see deploy/compose.yaml and deploy/README.md).
 import { ConfigError, readConfig } from './config.ts';
 import { Connections } from './connections.ts';

@@ -2,7 +2,7 @@
   "name": "@boshi/connector",
   "version": "0.0.0",
   "private": true,
-  "description": "Boshi connector service: signs in to patient portals and keeps their tokens encrypted, apart from the health records.",
+  "description": "Boshi connector service: signs in to patient portals, brings records in, and keeps their tokens encrypted, apart from the health records.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {

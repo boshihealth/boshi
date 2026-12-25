@@ -16,6 +16,15 @@ export const IMPORT_REF_PREFIX = 'urn:boshi-import:';
 
 /** What a reference that leaves the file (or points to someone else) is left showing. */
 export const NOT_IN_FILE = 'Not in the imported file';
+export const NOT_FROM_PORTAL = 'Not included by the portal';
+
+/** A connected source that Boshi reads itself, as opposed to a file someone chose. */
+export interface PortalSource {
+  /** The connector plugin, e.g. "epic". */
+  plugin: string;
+  /** The portal's FHIR address, which its record ids belong to. */
+  origin: string;
+}
 
 export interface ImportItem {
   /** The record's key in the file (see {@link SourceEntry.key}). */
@@ -47,8 +56,14 @@ export interface PlanOptions {
   sourcePatient?: string;
   /** The member the records are added to. */
   member: Reference<Patient>;
-  /** The file's name, kept as where imported records came from. */
+  /** The file's name (or the portal's), kept as where imported records came from. */
   fileName: string;
+  /**
+   * Set when the records come straight from a portal. Then what a record says about its own
+   * source is not believed (a portal can't pass one off as added by the family), and only records
+   * that name the member as whom they are about come in.
+   */
+  portal?: PortalSource;
 }
 
 /**
@@ -63,7 +78,13 @@ export interface PlanOptions {
  *   file's origin and the person), so importing the same or a newer file again updates records
  *   in place instead of adding copies. A record that already has a Boshi source ID keeps it.
  */
-export function planImport({ file, sourcePatient, member, fileName }: PlanOptions): ImportPlan {
+export function planImport({
+  file,
+  sourcePatient,
+  member,
+  fileName,
+  portal,
+}: PlanOptions): ImportPlan {
   const chosen = sourcePatient ?? (file.patients.length === 1 ? file.patients[0]?.key : undefined);
   if (file.patients.length > 1 && !file.patients.some((p) => p.key === chosen)) {
     throw new Error('Choose whose records to import: the file has several people.');
@@ -75,7 +96,9 @@ export function planImport({ file, sourcePatient, member, fileName }: PlanOption
     file.source ?? '',
     chosenEntry ? personKey(chosenEntry) : `file:${fileName}`,
   ].join('|');
-  const hash = originHash(origin);
+  const ids: SourceIds = portal
+    ? { plugin: portal.plugin, hash: originHash(portal.origin), keepExisting: false }
+    : { plugin: 'file-import', hash: originHash(origin), keepExisting: true };
   const skipped: ImportPlan['skipped'] = [];
 
   /** Whom a reference names: the member, someone else in the file, or a record (its key). */
@@ -114,7 +137,12 @@ export function planImport({ file, sourcePatient, member, fileName }: PlanOption
     forEachReference(entry.resource, (ref) => {
       kinds.add(classify(ref).kind);
     });
-    if (kinds.has('other-person') && !kinds.has('member')) {
+    const about = portal && subjectOf(entry.resource);
+    if (
+      portal
+        ? !kinds.has('member') || (about && classify(about).kind !== 'member')
+        : kinds.has('other-person') && !kinds.has('member')
+    ) {
       skipped.push({ type, reason: 'someone-else' });
     } else {
       included.add(entry.key);
@@ -196,15 +224,15 @@ export function planImport({ file, sourcePatient, member, fileName }: PlanOption
           // Someone else, or a record that isn't coming in: keep what the reference says, not
           // where it points, so it can never point at an unrelated record in this household.
           delete ref.reference;
-          ref.display ??= NOT_IN_FILE;
+          ref.display ??= portal ? NOT_FROM_PORTAL : NOT_IN_FILE;
         }
       });
       for (const attachment of attachmentsOf(resource)) {
         bringFile(attachment, index);
       }
       const sourceUpdated = entry.resource.meta?.lastUpdated;
-      const match = identify(resource, entry, hash, sourceUpdated);
-      clean(resource, fileName);
+      const match = identify(resource, entry, ids, sourceUpdated);
+      clean(resource, fileName, portal);
       return {
         key: entry.key,
         resourceType: resource.resourceType,
@@ -254,6 +282,20 @@ function personKey(entry: SourceEntry): string {
       : entry.key;
 }
 
+interface SourceIds {
+  plugin: string;
+  /** Keeps two sources' ids apart. */
+  hash: string;
+  /** Whether a Boshi source ID already on a record is believed. */
+  keepExisting: boolean;
+}
+
+/** Whom a record is about, under whichever name its type uses. */
+function subjectOf(resource: Resource): Reference | undefined {
+  const r = resource as Partial<Record<'subject' | 'patient' | 'beneficiary' | 'for', Reference>>;
+  return r.subject ?? r.patient ?? r.beneficiary ?? r.for;
+}
+
 /** Types whose `identifier` is a single Identifier, not a list. */
 const SINGLE_IDENTIFIER = new Set(['QuestionnaireResponse', 'Composition', 'Bundle']);
 /** Types with no `identifier` at all. */
@@ -266,7 +308,7 @@ const NO_IDENTIFIER = new Set(['Provenance']);
 function identify(
   resource: Resource,
   entry: SourceEntry,
-  hash: string,
+  ids: SourceIds,
   sourceUpdated: string | undefined,
 ): { system: string; value: string } | undefined {
   const type = resource.resourceType;
@@ -274,7 +316,8 @@ function identify(
     return undefined;
   }
   const holder = resource as { identifier?: Identifier | Identifier[] };
-  const list = holder.identifier === undefined ? [] : [holder.identifier].flat();
+  const all = holder.identifier === undefined ? [] : [holder.identifier].flat();
+  const list = ids.keepExisting ? all : all.filter((i) => !isSourceIdSystem(i.system));
   const existing = list.find((i) => isSourceIdSystem(i.system) && i.value);
   if (existing?.system && existing.value) {
     markSourceUpdated(existing, sourceUpdated);
@@ -285,7 +328,7 @@ function identify(
     return undefined;
   }
   const ours: Identifier & { system: string; value: string } = {
-    system: sourceIdSystem('file-import', hash, type),
+    system: sourceIdSystem(ids.plugin, ids.hash, type),
     value: id,
   };
   markSourceUpdated(ours, sourceUpdated);
@@ -315,8 +358,14 @@ function markSourceUpdated(identifier: Identifier, sourceUpdated: string | undef
 }
 
 /** Drops the id and Medplum's own meta, and records where the record came from. */
-function clean(resource: Resource, fileName: string): void {
+function clean(resource: Resource, fileName: string, portal: PortalSource | undefined): void {
   delete resource.id;
+  if (portal) {
+    // Not its tags either: Boshi's own (e.g. hidden) are for the family to set.
+    const meta = portableMeta(resource.meta, ['profile', 'security']);
+    resource.meta = { ...meta, source: sourceUri(portal.plugin, portal.origin) };
+    return;
+  }
   const meta = portableMeta(resource.meta, ['source', 'profile', 'security', 'tag']) ?? {};
   if (!parseSourceUri(meta.source ?? '')) {
     meta.source = sourceUri('file-import', fileName);

@@ -2,7 +2,7 @@
   "name": "@boshi/phr",
   "version": "0.0.0",
   "private": true,
-  "description": "Export and import of a member's records as FHIR files in the HL7 Personal Health Record format: pure functions, no I/O.",
+  "description": "Export and import of a member's records as FHIR files in the HL7 Personal Health Record format: no I/O of its own.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {

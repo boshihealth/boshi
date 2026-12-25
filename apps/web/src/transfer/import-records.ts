@@ -2,8 +2,8 @@ import { newUuid } from '@boshi/forms';
 import {
   attachmentsOf,
   batchTransaction,
-  forEachReference,
-  isSharedRecordType,
+  findExisting,
+  inTurns,
   packGroups,
   planImport,
   recordResults,
@@ -11,15 +11,11 @@ import {
   startState,
   staysInline,
   writeOrder,
-  type ExistingMatch,
-  type ImportItem,
   type ParsedFile,
 } from '@boshi/phr';
 import { createReference, type MedplumClient } from '@medplum/core';
-import type { Identifier, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
-import { base64ToBlob, chunks, inTurns } from './files.ts';
-
-const fresh = { cache: 'no-cache' as const };
+import type { Patient } from '@medplum/fhirtypes';
+import { base64ToBlob } from './files.ts';
 
 export interface ImportCounts {
   added: number;
@@ -59,7 +55,13 @@ export async function importRecords(
   });
   const chosen = file.patients.find((p) => p.key === sourcePatient) ?? file.patients[0];
   const cameFromHere = member.id !== undefined && chosen?.resource.id === member.id;
-  const state = startState(await findExisting(medplum, plan.items, file, memberRef, cameFromHere));
+  const state = startState(
+    await findExisting(plan.items, {
+      memberRef,
+      search: (type, params) => medplum.searchResources(type, params, { cache: 'no-cache' }),
+      ...(cameFromHere ? { ids: new Map(file.entries.map((e) => [e.key, e.resource.id])) } : {}),
+    }),
+  );
 
   const counts: ImportCounts = { added: 0, updated: 0, unchanged: 0, skipped: plan.skipped.length };
   let done = 0;
@@ -103,74 +105,4 @@ export async function importRecords(
   }
   medplum.invalidateAll();
   return counts;
-}
-
-/**
- * The household's own copies of the file's records: by source ID from an earlier import, or by id
- * when the file was exported from this member. A match on another member's record is ignored, so
- * a file imported for the wrong person can never change someone else's records.
- */
-async function findExisting(
-  medplum: MedplumClient,
-  items: ImportItem[],
-  file: ParsedFile,
-  memberRef: string,
-  cameFromHere: boolean,
-): Promise<Map<string, ExistingMatch>> {
-  const found = new Map<string, ExistingMatch>();
-  const belongs = (r: Resource) => {
-    const refs = new Set<string | undefined>();
-    forEachReference(r, (ref) => {
-      refs.add(ref.reference);
-    });
-    return isSharedRecordType(r.resourceType) || refs.has(memberRef);
-  };
-  const byType = new Map<ResourceType, ImportItem[]>();
-  for (const item of items) {
-    if (item.resourceType !== 'Provenance') {
-      const type = item.resourceType as ResourceType;
-      byType.set(type, [...(byType.get(type) ?? []), item]);
-    }
-  }
-  const fileIds = new Map(file.entries.map((e) => [e.key, e.resource.id]));
-
-  for (const [type, ofType] of byType) {
-    const withMatch = ofType.filter((i) => i.match);
-    await inTurns(chunks(withMatch, 20), async (some) => {
-      const identifier = some.map((i) => token(i.match)).join(',');
-      const saved = await medplum.searchResources(type, { identifier, _count: '500' }, fresh);
-      for (const item of some) {
-        const resource = saved.find((r) => belongs(r) && hasIdentifier(r, item.match));
-        if (resource) {
-          found.set(item.key, { resource, by: 'source-id' });
-        }
-      }
-    });
-    if (cameFromHere) {
-      const withId = ofType.filter((i) => fileIds.get(i.key) && !found.has(i.key));
-      await inTurns(chunks(withId, 50), async (some) => {
-        const _id = some.map((i) => fileIds.get(i.key)).join(',');
-        const saved = await medplum.searchResources(type, { _id, _count: '500' }, fresh);
-        for (const item of some) {
-          const resource = saved.find((r) => r.id === fileIds.get(item.key) && belongs(r));
-          if (resource) {
-            found.set(item.key, { resource, by: 'id' });
-          }
-        }
-      });
-    }
-  }
-  return found;
-}
-
-/** An identifier search value, with FHIR's special characters escaped. */
-function token(match: ImportItem['match']): string {
-  return match ? `${match.system}|${match.value.replace(/[\\,$|]/g, '\\$&')}` : '';
-}
-
-function hasIdentifier(resource: Resource, match: ImportItem['match']): boolean {
-  const { identifier } = resource as { identifier?: Identifier | Identifier[] };
-  return [identifier ?? []]
-    .flat()
-    .some((i) => i.system === match?.system && i.value === match?.value);
 }

@@ -227,7 +227,7 @@ describe('connecting a portal', () => {
       redirect_uri: `${WEB}/api/connector/callback`,
       aud: EPIC_SANDBOX_FHIR_URL,
       code_challenge_method: 'S256',
-      scope: 'launch/patient patient/Patient.r',
+      scope: 'openid fhirUser',
     });
     expect(setCookie).toContain('HttpOnly; SameSite=Lax');
 
@@ -299,7 +299,6 @@ describe('connecting a portal', () => {
     }
     const { connections } = await app.list();
     expect(connections).toHaveLength(1);
-    expect(connections[0]).not.toHaveProperty('signInEndsAt');
 
     const sam = await app.begin('sam');
     expect(await app.back({ state: sam.state, code: 'good-code' }, sam.cookie)).toBe(
@@ -319,6 +318,39 @@ describe('connecting a portal', () => {
     expect((await remove('bob')).status).toBe(403);
     expect((await remove('ann')).status).toBe(200);
     expect(store.read().connections).toEqual([]);
+  });
+});
+
+describe('bringing records in', () => {
+  const connected = async () => {
+    const app = await start();
+    const { cookie, state } = await app.begin();
+    await app.back({ state, code: 'good-code' }, cookie);
+    const id = (await app.list()).connections[0]?.id ?? '';
+    const sync = (token = 'ann') =>
+      app.call(`/connections/${id}/sync`, { method: 'POST', headers: app.as(token) });
+    return { app, sync };
+  };
+
+  it('runs on its own and says how it went, for that household’s admins only', async () => {
+    const { app, sync } = await connected();
+    expect((await sync('bob')).status).toBe(403);
+    expect((await sync('rae')).status).toBe(404);
+    expect((await sync()).status).toBe(202);
+    await expect
+      .poll(async () => (await app.list()).connections[0]?.lastSync)
+      .toMatchObject({ added: 0, problems: [], signInEnded: true });
+    expect((await app.list()).connections[0]).not.toHaveProperty('syncing');
+    expect(lines.join('\n')).toContain('records in: 0 added');
+    expect(lines.join('\n')).not.toMatch(/portal-access|Pat |jane/);
+  });
+
+  it('asks for a new sign-in once the old one has ended', async () => {
+    const { sync } = await connected();
+    clock += 60 * 60_000;
+    const response = await sync();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'sign_in_again' });
   });
 });
 

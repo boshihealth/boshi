@@ -9,7 +9,7 @@ import type {
   Reference,
   Resource,
 } from '@medplum/fhirtypes';
-import { IMPORT_REF_PREFIX, type ImportItem } from './import.ts';
+import { IMPORT_REF_PREFIX, type ImportItem, type PortalSource } from './import.ts';
 import { forEachReference } from './references.ts';
 import { attachmentsOf } from './types.ts';
 
@@ -236,6 +236,8 @@ export interface TransactionOptions {
   author: Provenance['agent'][number]['who'];
   now: string;
   fileName: string;
+  /** Set when the records come straight from a portal; `author` is then the connector. */
+  portal?: PortalSource;
 }
 
 /**
@@ -280,7 +282,7 @@ export function batchTransaction(
 function importProvenance(
   target: Reference[],
   activity: { code: string; display: string },
-  { author, now, fileName }: TransactionOptions,
+  { author, now, fileName, portal }: TransactionOptions,
 ): BundleEntry[] {
   if (target.length === 0) {
     return [];
@@ -288,7 +290,9 @@ function importProvenance(
   const terminology = 'http://terminology.hl7.org/CodeSystem';
   const resource: Provenance = {
     resourceType: 'Provenance',
-    meta: { source: sourceUri('file-import', fileName) },
+    meta: {
+      source: portal ? sourceUri(portal.plugin, portal.origin) : sourceUri('file-import', fileName),
+    },
     target,
     recorded: now,
     activity: { coding: [{ system: `${terminology}/v3-DataOperation`, ...activity }] },
@@ -298,8 +302,9 @@ function importProvenance(
           coding: [
             {
               system: `${terminology}/provenance-participant-type`,
-              code: 'enterer',
-              display: 'Enterer',
+              ...(portal
+                ? { code: 'assembler', display: 'Assembler' }
+                : { code: 'enterer', display: 'Enterer' }),
             },
           ],
         },
@@ -311,13 +316,26 @@ function importProvenance(
   return [{ resource, request: { method: 'POST', url: 'Provenance' } }];
 }
 
-/** Notes where a batch's new records ended up, from the server's reply to its transaction. */
-export function recordResults(resolved: ResolvedItem[], reply: Bundle, state: ImportState): void {
+/**
+ * Notes where a batch's new records ended up, from the server's reply to its transaction. Medplum
+ * can refuse single records and still save the others: `onRefused` hears of each of those. Without
+ * it, a refused record is an error.
+ */
+export function recordResults(
+  resolved: ResolvedItem[],
+  reply: Bundle,
+  state: ImportState,
+  onRefused?: (refused: ResolvedItem, status: number) => void,
+): void {
   resolved
     .filter((r) => r.action !== 'unchanged')
     .forEach((r, i) => {
       const response = reply.entry?.[i]?.response;
       if (!response?.status.startsWith('2')) {
+        if (response && onRefused) {
+          onRefused(r, parseInt(response.status, 10));
+          return;
+        }
         throw new Error(`The server didn't save a ${r.item.resourceType}.`);
       }
       if (r.action === 'create') {

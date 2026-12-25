@@ -54,7 +54,7 @@ export class EntryIndex {
     if (exact) {
       return exact;
     }
-    const match = /([A-Z][A-Za-z]+)\/([A-Za-z0-9\-.]{1,64})$/.exec(path);
+    const match = /([A-Z][A-Za-z]+)\/([A-Za-z0-9\-.]+)$/.exec(path);
     return match ? this.byKey.get(`${match[1] ?? ''}/${match[2] ?? ''}`) : undefined;
   }
 }
@@ -65,5 +65,5 @@ export function referencedType(ref: Reference): string | undefined {
     return ref.type;
   }
   const path = ref.reference?.split(/[?#]/)[0]?.replace(/\/_history\/[^/]+$/, '') ?? '';
-  return /([A-Z][A-Za-z]+)\/[A-Za-z0-9\-.]{1,64}$/.exec(path)?.[1];
+  return /([A-Z][A-Za-z]+)\/[A-Za-z0-9\-.]+$/.exec(path)?.[1];
 }

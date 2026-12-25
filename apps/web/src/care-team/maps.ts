@@ -2,7 +2,7 @@
  * Directions to a provider's address, in the map app the person actually uses.
  * - Android: a `geo:` link, which Android hands to whichever map app is set as the default.
  * - iPhone and iPad: web links don't follow a "default map app" there, so the first time the
- *   parent asks which app to use (Apple Maps, Google Maps or Waze) and this device remembers it.
+ *   parent asks which app to use (Apple Maps or Google Maps) and this device remembers it.
  * - Computers: Google Maps on the web unless they choose another.
  * These are only links: nothing is sent to any map service until the parent taps one.
  */
@@ -10,18 +10,17 @@
 /** What kind of device this is, for maps. */
 export type MapsPlatform = 'apple' | 'android' | 'web';
 
-/** A map app to open: one of the three offered, or Android's default (`geo:`). */
-export type MapApp = 'apple' | 'google' | 'waze' | 'default';
+/** A map app to open: one of the two offered, or Android's default (`geo:`). */
+export type MapApp = 'apple' | 'google' | 'default';
 
 export const MAP_APP_LABELS: Record<MapApp, string> = {
   apple: 'Apple Maps',
   google: 'Google Maps',
-  waze: 'Waze',
   default: 'your map app',
 };
 
 /** The apps a parent can choose between. */
-export const CHOOSABLE_MAP_APPS: readonly MapApp[] = ['apple', 'google', 'waze'];
+export const CHOOSABLE_MAP_APPS: readonly MapApp[] = ['apple', 'google'];
 
 /**
  * The kind of device, from what the browser says about itself. iPadOS reports itself as a Mac,
@@ -58,8 +57,6 @@ export function directionsHref(address: string | undefined, app: MapApp): string
   switch (app) {
     case 'apple':
       return `https://maps.apple.com/?q=${q}`;
-    case 'waze':
-      return `https://waze.com/ul?q=${q}&navigate=yes`;
     case 'default':
       return `geo:0,0?q=${q}`;
     case 'google':

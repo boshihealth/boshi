@@ -41,21 +41,3 @@ export function saveFile(text: string, name: string, contentType: string): void 
     URL.revokeObjectURL(url);
   }, 60_000);
 }
-
-export function chunks<T>(list: T[], size: number): T[][] {
-  return Array.from({ length: Math.ceil(list.length / size) }, (_, i) =>
-    list.slice(i * size, (i + 1) * size),
-  );
-}
-
-/** Runs `work` for each item, a few at a time, so a small home server isn't flooded. */
-export async function inTurns<T>(list: T[], work: (item: T) => Promise<void>): Promise<void> {
-  const queue = [...list];
-  await Promise.all(
-    Array.from({ length: 5 }, async () => {
-      for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-        await work(item);
-      }
-    }),
-  );
-}

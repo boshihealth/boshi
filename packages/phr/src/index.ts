@@ -1,3 +1,4 @@
+export * from './existing.ts';
 export * from './export.ts';
 export * from './import.ts';
 export * from './parse.ts';

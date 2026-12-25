@@ -80,6 +80,11 @@ async function handle(
     await connections.disconnect(bearerToken(req), id);
     return { route: '/connections/:id', status: 200, body: { ok: true } };
   }
+  const syncId = /^\/connections\/([A-Za-z0-9-]{1,64})\/sync$/.exec(path)?.[1];
+  if (req.method === 'POST' && syncId) {
+    await connections.sync(bearerToken(req), syncId);
+    return { route: '/connections/:id/sync', status: 202, body: { ok: true } };
+  }
   if (req.method === 'GET' && path === '/callback') {
     const result = await connections.finish(url.searchParams, readCookie(req));
     return {

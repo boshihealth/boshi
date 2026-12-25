@@ -219,19 +219,20 @@ describe('CareTeamPage', () => {
     const directions = await screen.findByRole('button', { name: 'Directions to Dr. Ken Ito' });
     await user.click(directions);
     const chooser = await screen.findByRole('dialog', { name: 'Open directions in…' });
-    const waze = within(chooser).getByRole('link', { name: 'Waze' });
-    expect(waze.getAttribute('href')).toBe(
-      'https://waze.com/ul?q=1%20Main%20St%2C%20Oakland&navigate=yes',
+    expect(within(chooser).getAllByRole('link')).toHaveLength(2);
+    const google = within(chooser).getByRole('link', { name: 'Google Maps' });
+    expect(google.getAttribute('href')).toBe(
+      'https://www.google.com/maps/search/?api=1&query=1%20Main%20St%2C%20Oakland',
     );
     // Opening the link itself isn't possible here; stop it and keep the choice.
-    waze.addEventListener('click', (e) => {
+    google.addEventListener('click', (e) => {
       e.preventDefault();
     });
-    await user.click(waze);
-    expect(localStorage.getItem('boshi.mapApp')).toBe('waze');
+    await user.click(google);
+    expect(localStorage.getItem('boshi.mapApp')).toBe('google');
     const link = await screen.findByRole('link', { name: 'Directions to Dr. Ken Ito' });
-    expect(link.getAttribute('href')).toContain('waze.com');
+    expect(link.getAttribute('href')).toContain('google.com/maps');
     expect(link.getAttribute('target')).toBeNull();
-    expect(screen.getByText(/Directions open Waze/)).toBeDefined();
+    expect(screen.getByText(/Directions open Google Maps/)).toBeDefined();
   }, 20_000);
 });

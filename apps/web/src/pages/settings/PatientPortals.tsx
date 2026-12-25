@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router';
 import { memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
 import {
+  bringInRecords,
   disconnectPortal,
   loadConnections,
   openPortal,
@@ -12,6 +13,7 @@ import {
   type ConnectionList,
   type PortalConnection,
 } from '../../portals/connector-api.ts';
+import { ConnectionCard } from './ConnectionCard.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 
 /** What the connector service says when the portal sends the person back (/settings?portal=…). */
@@ -35,8 +37,8 @@ const RESULTS: Record<string, { color: string; text: string }> = {
 const errorText = (err: unknown) =>
   err instanceof Error ? err.message : 'Something went wrong. Please try again.';
 
-const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+/** How often to look while records are coming in. */
+const POLL_MS = 2000;
 
 /** Connecting members to their patient portals. Household admins only. */
 export function PatientPortals() {
@@ -81,6 +83,30 @@ export function PatientPortals() {
     };
   }, [medplum]);
 
+  // While records are coming in, look again every couple of seconds; then show them everywhere.
+  const syncing = list?.connections.some((c) => c.syncing) === true;
+  useEffect(() => {
+    if (!syncing) {
+      return;
+    }
+    let cancelled = false;
+    const timer = setInterval(() => {
+      loadConnections(medplum)
+        .then((loaded) => {
+          if (!cancelled) {
+            medplum.invalidateAll();
+            setList(loaded);
+          }
+        })
+        // One missed look is no matter; the next may get through.
+        .catch(() => undefined);
+    }, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [medplum, syncing]);
+
   async function connect() {
     if (!who) {
       setError('Choose a family member.');
@@ -97,11 +123,12 @@ export function PatientPortals() {
     }
   }
 
-  async function disconnect(connection: PortalConnection) {
+  /** Does something to a connection, then shows how it stands. */
+  async function change(connection: PortalConnection, action: typeof bringInRecords) {
     setBusy(connection.id);
     setError(undefined);
     try {
-      await disconnectPortal(medplum, connection.id);
+      await action(medplum, connection.id);
       setList(await loadConnections(medplum));
     } catch (err) {
       setError(errorText(err));
@@ -128,36 +155,22 @@ export function PatientPortals() {
       )}
       {list?.ready && list.sandbox && (
         <Alert color="yellow">
-          This is Epic’s test portal, with made-up patients. It checks that signing in works; no
-          records are brought into Boshi yet. Use a made-up family member.
+          This is Epic’s test portal, with made-up patients. Connect a made-up family member, not a
+          real one.
         </Alert>
       )}
       {list?.connections.map((c) => (
-        <Group key={c.id} justify="space-between" wrap="nowrap">
-          <div>
-            <Text fw={600}>{memberName(c.memberId)}</Text>
-            <Text size="sm" c="dimmed">
-              {c.portalName}
-              {c.patientName && `, signed in as ${c.patientName}`}
-            </Text>
-            {c.signInEndsAt && (
-              <Text size="sm" c="dimmed">
-                {Date.parse(c.signInEndsAt) > openedAt ? 'Sign-in lasts until' : 'Sign-in ended'}{' '}
-                {dateTime(c.signInEndsAt)}
-              </Text>
-            )}
-          </div>
-          <Button
-            variant="default"
-            size="xs"
-            loading={busy === c.id}
-            disabled={!!busy}
-            aria-label={`Disconnect ${memberName(c.memberId)}`}
-            onClick={() => void disconnect(c)}
-          >
-            Disconnect
-          </Button>
-        </Group>
+        <ConnectionCard
+          key={c.id}
+          connection={c}
+          memberName={memberName(c.memberId)}
+          sandbox={list.sandbox}
+          signedIn={Date.parse(c.signInEndsAt) > openedAt}
+          busy={busy === c.id}
+          disabled={!!busy}
+          onBringIn={() => void change(c, bringInRecords)}
+          onDisconnect={() => void change(c, disconnectPortal)}
+        />
       ))}
       {list?.ready && (
         <Stack gap="sm">

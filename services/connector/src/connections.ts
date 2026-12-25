@@ -1,7 +1,9 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { EPIC_SANDBOX_FHIR_URL } from './config.ts';
+import { epic } from './epic.ts';
 import { HouseholdLogins } from './household-login.ts';
-import type { Medplum } from './medplum.ts';
+import { MedplumError, type Medplum } from './medplum.ts';
+import { PortalReader } from './portal-reader.ts';
 import {
   authorizeUrl,
   discover,
@@ -12,6 +14,7 @@ import {
   readPortalPatient,
 } from './smart.ts';
 import type { Connection, Store } from './store.ts';
+import { syncRecords, type SyncProgress, type SyncResult } from './sync.ts';
 
 /** A refusal with a message that can be shown to the person as it is. */
 export class ConnectorError extends Error {
@@ -32,8 +35,13 @@ export interface ConnectionSummary {
   /** The person's name in the portal, so a parent can see the right one was chosen. */
   patientName?: string;
   connectedAt: string;
-  /** When the portal will ask for a new sign-in; missing when Boshi can renew it itself. */
-  signInEndsAt?: string;
+  /** When the portal will ask for a new sign-in. */
+  signInEndsAt: string;
+  /** Records are being brought in right now. */
+  syncing?: SyncProgress;
+  lastSync?: SyncResult & { at: string };
+  /** The last try stopped with an error; what it had saved is kept. */
+  syncFailed?: true;
 }
 
 export interface ConnectionList {
@@ -57,6 +65,14 @@ export interface ConnectionsOptions {
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
+  /** Waits between tries; replaced in tests. */
+  wait?: (ms: number) => Promise<unknown>;
+}
+
+interface SyncState {
+  /** Missing once it has stopped with an error. */
+  progress?: SyncProgress;
+  stop: AbortController;
 }
 
 /** A portal sign-in that has started and not come back yet. Kept in memory only. */
@@ -80,6 +96,8 @@ export class Connections {
   private readonly now: () => number;
   private readonly pending = new Map<string, PendingSignIn>();
   private readonly logins: HouseholdLogins | undefined;
+  /** Record imports under way or stopped by an error, by connection. Kept in memory only. */
+  private readonly syncs = new Map<string, SyncState>();
 
   constructor(options: ConnectionsOptions) {
     this.options = options;
@@ -96,7 +114,7 @@ export class Connections {
       sandbox: epicFhirUrl === EPIC_SANDBOX_FHIR_URL,
       connections: (store?.read().connections ?? [])
         .filter((c) => c.householdId === householdId)
-        .map(summarize),
+        .map((c) => summarize(c, this.syncs.get(c.id))),
     };
   }
 
@@ -173,9 +191,106 @@ export class Connections {
     if (!store?.read().connections.some(mine)) {
       throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
     }
+    this.syncs.get(id)?.stop.abort();
+    this.syncs.delete(id);
     await store.update((data) => {
       data.connections = data.connections.filter((c) => !mine(c));
     });
+  }
+
+  /**
+   * Starts bringing in a connected member's records, and returns at once: it can take minutes.
+   * `list` tells how it is going. Asking again while it runs changes nothing.
+   */
+  async sync(token: string, id: string): Promise<void> {
+    const householdId = await this.authorize(token);
+    const { store, medplum } = this.options;
+    const connection = store
+      ?.read()
+      .connections.find((c) => c.id === id && c.householdId === householdId);
+    if (!store || !this.logins || !connection) {
+      throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
+    }
+    if (this.syncs.get(id)?.progress) {
+      return;
+    }
+    if (Date.parse(connection.accessTokenExpiresAt) <= this.now()) {
+      throw new ConnectorError(
+        409,
+        'sign_in_again',
+        'The portal sign-in has ended. Connect again, then bring in the records.',
+      );
+    }
+    const state: SyncState = { progress: { step: 'reading' }, stop: new AbortController() };
+    this.syncs.set(id, state);
+    try {
+      if (!(await medplum.readPatient(token, connection.memberId))) {
+        throw new ConnectorError(404, 'no_member', 'That family member wasn’t found.');
+      }
+      // Also brings the login's limits up to date, while an admin is here to do it.
+      await this.logins.ensure(token, householdId);
+    } catch (err) {
+      this.syncs.delete(id);
+      throw err;
+    }
+    void this.runSync(store, this.logins, connection, state);
+  }
+
+  private async runSync(
+    store: Store,
+    logins: HouseholdLogins,
+    connection: Connection,
+    state: SyncState,
+  ): Promise<void> {
+    const { id, fhirUrl } = connection;
+    const { signal } = state.stop;
+    const { wait, log } = this.options;
+    try {
+      const result = await syncRecords({
+        plugin: epic,
+        portal: new PortalReader({
+          fhirUrl,
+          accessToken: connection.accessToken,
+          fetch: this.fetchFn,
+          signal,
+          ...(wait ? { wait } : {}),
+        }),
+        session: logins.session(connection.householdId),
+        fhirUrl,
+        portalName: portalName(fhirUrl),
+        portalPatientId: connection.portalPatientId,
+        memberId: connection.memberId,
+        signal,
+        onProgress: (progress) => {
+          state.progress = progress;
+        },
+      });
+      await store.update((data) => {
+        const saved = data.connections.find((c) => c.id === id);
+        if (saved) {
+          saved.lastSync = { ...result, at: new Date(this.now()).toISOString() };
+        }
+      });
+      if (this.syncs.get(id) === state) {
+        this.syncs.delete(id);
+      }
+      const { added, updated, unchanged, skipped } = result;
+      log?.(
+        [
+          `records in: ${String(added)} added, ${String(updated)} updated, ${String(unchanged)} unchanged, ${String(skipped)} skipped`,
+          ...result.problems.map((p) => `${p.type} ${p.reason}`),
+          ...(result.signInEnded ? ['sign-in ended'] : []),
+        ].join('; '),
+      );
+    } catch (err) {
+      delete state.progress;
+      if (!signal.aborted) {
+        // Only messages this service wrote: anything else could quote a record.
+        log?.(
+          `records in: stopped, ${err instanceof MedplumError ? err.message : 'internal error'}`,
+        );
+      }
+    }
   }
 
   get redirectUri(): string {
@@ -246,6 +361,9 @@ export class Connections {
         accessTokenExpiresAt: new Date(requestedAt + tokens.expiresInSeconds * 1000).toISOString(),
         ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
         connectedAt: new Date(this.now()).toISOString(),
+        ...(earlier?.lastSync && earlier.portalPatientId === tokens.patientId
+          ? { lastSync: earlier.lastSync }
+          : {}),
       });
     });
     return result;
@@ -292,14 +410,19 @@ export class Connections {
   }
 }
 
-function summarize(c: Connection): ConnectionSummary {
+const portalName = (fhirUrl: string) =>
+  fhirUrl === EPIC_SANDBOX_FHIR_URL ? 'Epic test portal' : new URL(fhirUrl).hostname;
+
+function summarize(c: Connection, sync: SyncState | undefined): ConnectionSummary {
   return {
     id: c.id,
     memberId: c.memberId,
-    portalName:
-      c.fhirUrl === EPIC_SANDBOX_FHIR_URL ? 'Epic test portal' : new URL(c.fhirUrl).hostname,
+    portalName: portalName(c.fhirUrl),
     ...(c.portalPatientName ? { patientName: c.portalPatientName } : {}),
     connectedAt: c.connectedAt,
-    ...(c.refreshToken ? {} : { signInEndsAt: c.accessTokenExpiresAt }),
+    signInEndsAt: c.accessTokenExpiresAt,
+    ...(sync?.progress ? { syncing: sync.progress } : {}),
+    ...(c.lastSync ? { lastSync: c.lastSync } : {}),
+    ...(sync && !sync.progress ? { syncFailed: true } : {}),
   };
 }

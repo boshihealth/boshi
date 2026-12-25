@@ -356,3 +356,69 @@ describe('exporting', () => {
     }
   });
 });
+
+describe('records straight from a portal', () => {
+  const portal = { plugin: 'epic', origin: 'https://portal.test/api/FHIR/R4' };
+  const fromPortal = (...resources: Resource[]) =>
+    planImport({ file: file(jane, ...resources), member, fileName: 'Test portal', portal });
+
+  it('marks them as the portal’s, whatever they say about themselves', () => {
+    const [item] = fromPortal(
+      weight({
+        encounter: undefined,
+        meta: { source: MANUAL, tag: [HIDDEN_TAG] },
+        identifier: [
+          { system: 'https://boshihealth.com/fhir/id/epic/other/Observation', value: 'x' },
+          { system: 'urn:portal', value: 'kept' },
+        ],
+      }),
+    ).items;
+    const saved = item?.resource as Observation;
+    expect(parseSourceUri(saved.meta?.source ?? '')).toEqual(portal);
+    expect(saved.meta?.tag).toBeUndefined();
+    expect(saved.identifier?.map((i) => i.value)).toEqual(['kept', 'weight']);
+    expect(item?.match?.system).toMatch(/\/id\/epic\/[0-9a-f]{16}\/Observation$/);
+    // The same record is recognised whoever's connection it comes through.
+    expect(item?.match).toEqual(fromPortal(weight()).items[0]?.match);
+  });
+
+  it('leaves out records that aren’t clearly about the member', () => {
+    const p = fromPortal(
+      weight({ id: 'mine' }),
+      weight({ id: 'nobody', subject: undefined }),
+      weight({ id: 'not-sent', subject: { reference: 'Patient/stranger' } }),
+      weight({
+        id: 'mixed',
+        subject: { reference: 'Patient/stranger' },
+        performer: [{ reference: 'Patient/jane' }],
+      }),
+    );
+    expect(p.items.map((i) => i.key)).toEqual(['Observation/mine']);
+    expect(p.skipped).toHaveLength(3);
+  });
+
+  it('finds ids longer than 64 characters, which some Epic servers use', () => {
+    const id = 'e'.repeat(90);
+    const p = fromPortal(
+      { ...visit, id },
+      weight({ encounter: { reference: `${portal.origin}/Encounter/${id}` } }),
+    );
+    expect(p.items.find((i) => i.resourceType === 'Observation')?.refs).toEqual([
+      `Encounter/${id}`,
+    ]);
+  });
+
+  it('notes the connector, not a parent, as who brought them in', () => {
+    const p = fromPortal(weight());
+    const resolved = resolveBatch(p.items, startState(new Map()), ids());
+    const bundle = batchTransaction(resolved, {
+      author: { display: 'Boshi connector' },
+      now: NOW,
+      fileName: 'Test portal',
+      portal,
+    });
+    const note = bundle?.entry?.at(-1)?.resource as Provenance;
+    expect(parseSourceUri(note.meta?.source ?? '')).toEqual(portal);
+    expect(note.agent[0]?.type?.coding?.[0]?.code).toBe('assembler');
+  });
+});

@@ -24,7 +24,7 @@ describe('mapsPlatform', () => {
 describe('mapAppFor', () => {
   it('asks on an iPhone until a choice is saved, then uses it', () => {
     expect(mapAppFor('apple', undefined)).toBeUndefined();
-    expect(mapAppFor('apple', 'waze')).toBe('waze');
+    expect(mapAppFor('apple', 'google')).toBe('google');
   });
   it("uses Android's own default map app", () => {
     expect(mapAppFor('android', 'apple')).toBe('default');
@@ -43,9 +43,6 @@ describe('directionsHref', () => {
     );
     expect(directionsHref(address, 'google')).toBe(
       'https://www.google.com/maps/search/?api=1&query=420%20Maple%20Ave%2C%20Suite%20210%20%26%20Co',
-    );
-    expect(directionsHref(address, 'waze')).toBe(
-      'https://waze.com/ul?q=420%20Maple%20Ave%2C%20Suite%20210%20%26%20Co&navigate=yes',
     );
     expect(directionsHref(address, 'default')).toBe(
       'geo:0,0?q=420%20Maple%20Ave%2C%20Suite%20210%20%26%20Co',

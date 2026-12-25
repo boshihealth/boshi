@@ -1,4 +1,12 @@
-import type { AccessPolicy, Bundle, ClientApplication, Patient } from '@medplum/fhirtypes';
+import type {
+  AccessPolicy,
+  Binary,
+  Bundle,
+  ClientApplication,
+  Patient,
+  Resource,
+} from '@medplum/fhirtypes';
+import { setTimeout as delay } from 'node:timers/promises';
 
 /** A failed call to Medplum. Holds only the status: Medplum's text can name records. */
 export class MedplumError extends Error {
@@ -17,6 +25,11 @@ export interface Me {
   admin: boolean;
   /** The token is for Medplum's own Super Admin project, not a household. */
   superAdminProject: boolean;
+}
+
+export interface StoredFile {
+  data: Uint8Array<ArrayBuffer>;
+  contentType: string | undefined;
 }
 
 type Fetch = typeof fetch;
@@ -127,6 +140,39 @@ export class Medplum {
     return ((await response.json()) as { access_token?: string }).access_token;
   }
 
+  search(token: string, type: string, params: Record<string, string>): Promise<Bundle> {
+    return this.request(token, 'GET', `fhir/R4/${type}?${new URLSearchParams(params).toString()}`);
+  }
+
+  transaction(token: string, bundle: Bundle): Promise<Bundle> {
+    return this.request(token, 'POST', 'fhir/R4', bundle);
+  }
+
+  /** Stores a file that only people who can see the member can open. */
+  async upload(
+    token: string,
+    file: StoredFile,
+    memberRef: string,
+    filename: string | undefined,
+  ): Promise<Binary> {
+    const query = filename ? `?${new URLSearchParams({ _filename: filename }).toString()}` : '';
+    // Sent as FHIR JSON, Medplum would read the file as a record instead of storing it.
+    const type = file.contentType ?? 'application/octet-stream';
+    const response = await this.send(`fhir/R4/Binary${query}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': type.startsWith('application/fhir+json') ? 'application/json' : type,
+        'x-security-context': memberRef,
+      },
+      body: file.data,
+    });
+    if (!response.ok) {
+      throw new MedplumError(response.status);
+    }
+    return (await response.json()) as Binary;
+  }
+
   private async request<T>(
     token: string,
     method: string,
@@ -140,7 +186,7 @@ export class Medplum {
         ...(body === undefined
           ? {}
           : {
-              'content-type': path.startsWith('fhir/')
+              'content-type': path.startsWith('fhir/R4')
                 ? 'application/fhir+json'
                 : 'application/json',
             }),
@@ -157,10 +203,67 @@ export class Medplum {
     try {
       return await this.fetchFn(new URL(path, this.baseUrl), {
         ...init,
-        signal: AbortSignal.timeout(20_000),
+        // Saving a full batch of records can take a small server a while.
+        signal: AbortSignal.timeout(120_000),
       });
     } catch {
       throw new MedplumError(503);
+    }
+  }
+}
+
+/** The connector's limited login in one household, signing in again when a token runs out. */
+export class HouseholdSession {
+  private readonly medplum: Medplum;
+  private readonly signIn: () => Promise<string>;
+  private readonly wait: (ms: number) => Promise<unknown>;
+  private token: Promise<string> | undefined;
+
+  constructor(
+    medplum: Medplum,
+    signIn: () => Promise<string>,
+    wait: (ms: number) => Promise<unknown> = delay,
+  ) {
+    this.medplum = medplum;
+    this.signIn = signIn;
+    this.wait = wait;
+  }
+
+  async search(type: string, params: Record<string, string>): Promise<Resource[]> {
+    const bundle = await this.run((token) => this.medplum.search(token, type, params));
+    return (bundle.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
+  }
+
+  transaction(bundle: Bundle): Promise<Bundle> {
+    return this.run((token) => this.medplum.transaction(token, bundle));
+  }
+
+  /** Returns the address to put in an attachment. */
+  async upload(file: StoredFile, memberRef: string, filename: string | undefined): Promise<string> {
+    const { id } = await this.run((token) => this.medplum.upload(token, file, memberRef, filename));
+    if (!id) {
+      throw new Error('Medplum returned no file.');
+    }
+    return `Binary/${id}`;
+  }
+
+  /** Tries again with a new sign-in, or after a wait when the server is busy or saves collide. */
+  private async run<T>(call: (token: string) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      const token = (this.token ??= this.signIn());
+      try {
+        return await call(await token);
+      } catch (err) {
+        const status = err instanceof MedplumError ? err.status : 0;
+        if (attempt >= 3 || ![401, 409, 429].includes(status)) {
+          throw err;
+        }
+        if (status !== 401) {
+          await this.wait(attempt * 2000);
+        } else if (this.token === token) {
+          this.token = undefined;
+        }
+      }
     }
   }
 }

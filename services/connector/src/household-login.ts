@@ -1,7 +1,7 @@
 import { AccessPolicyTags } from '@boshi/fhir-model';
 import { MEMBER_RECORD_TYPES, SHARED_RECORD_TYPES } from '@boshi/phr';
 import type { AccessPolicy, AccessPolicyResource } from '@medplum/fhirtypes';
-import type { Medplum } from './medplum.ts';
+import { HouseholdSession, type Medplum } from './medplum.ts';
 import type { HouseholdLogin, Store } from './store.ts';
 
 const READ: AccessPolicyResource['interaction'] = ['read', 'vread', 'search', 'history'];
@@ -58,6 +58,18 @@ export class HouseholdLogins {
     });
     this.pending.set(householdId, run);
     return run;
+  }
+
+  /** The limited login on its own, for work that goes on after the admin's request has ended. */
+  session(householdId: string): HouseholdSession {
+    return new HouseholdSession(this.medplum, async () => {
+      const saved = this.store.read().logins[householdId];
+      const token = saved && (await this.medplum.signIn(saved.clientId, saved.clientSecret));
+      if (!token) {
+        throw new Error('Medplum refused the connector login.');
+      }
+      return token;
+    });
   }
 
   private async ensureNow(adminToken: string, householdId: string): Promise<string> {

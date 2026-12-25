@@ -623,7 +623,7 @@ function ProviderCard({
   );
 }
 
-/** "Open directions in…": Apple Maps, Google Maps or Waze, remembered on this device. */
+/** "Open directions in…": Apple Maps or Google Maps, remembered on this device. */
 function MapAppChooser({
   address,
   platform,

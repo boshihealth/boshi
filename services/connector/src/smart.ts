@@ -30,10 +30,11 @@ export interface PortalTokens {
 }
 
 /**
- * What Boshi asks the portal for. Signing in needs only the chosen person and their name; reading
- * the rest of the records adds to this when it is built. SMART v2 form: "r" is read one record.
+ * What Boshi asks the portal for: who is signing in. For Epic, which records an app may read is
+ * set by the read-only APIs chosen when it is registered, not here, and it returns the person
+ * chosen. Asking for record permissions here as well may make Epic refuse the request.
  */
-export const SCOPES = ['launch/patient', 'patient/Patient.r'];
+export const SCOPES = ['openid', 'fhirUser'];
 
 const TIMEOUT_MS = 20_000;
 

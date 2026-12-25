@@ -2,7 +2,7 @@
 
 Docker Compose for self-hosting Boshi Health: Medplum's published images (pinned version), Postgres, Valkey (a Redis-compatible cache), and, as they are built, Boshi's own services.
 
-> **Status:** early. Today this runs the Medplum backbone, Boshi's family web app, its accounts service, and a first version of the connector service, which can sign in to Epic's test portal but doesn't bring in records yet.
+> **Status:** early. Today this runs the Medplum backbone, Boshi's family web app, its accounts service, and a first version of the connector service, which can sign in to Epic's test portal and bring in records (tested with made-up records only so far).
 
 ## Quick start
 
@@ -58,7 +58,7 @@ To check it is running: `docker compose ps accounts` (should be healthy) and `do
 
 ## Connector service (patient portals)
 
-`connector` (`services/connector`) signs in to patient portals. Today it connects to Epic's public sandbox, which has only made-up patients, and stops there: it doesn't bring in records yet. Household admins use it from **Settings → Patient portals**.
+`connector` (`services/connector`) signs in to patient portals. Today it connects to Epic's public sandbox, which has only made-up patients, and brings records in when a household admin chooses **Bring in records** under **Settings → Patient portals**. Use a made-up family member for this: records from a portal can be hidden, but not edited or removed.
 
 To turn it on:
 
