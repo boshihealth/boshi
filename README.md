@@ -18,6 +18,7 @@ services/
 packages/
   fhir-model/   shared FHIR types, profiles, value sets
 deploy/         docker compose for self-hosters
+website/        public home, privacy and terms pages
 ```
 
 Medplum itself is not in this repository: Boshi Health runs on Medplum's published Docker images and npm packages at a pinned version.

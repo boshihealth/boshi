@@ -1,0 +1,108 @@
+/* Boshi's public pages. Colours match apps/web/src/theme.ts. No outside fonts, scripts or images. */
+:root {
+  --plum: #7f2334;
+  --page: #fff8f6;
+  --card: #ffffff;
+  --border: #dcc0c1;
+  --text: #211a19;
+  --muted: #554243;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+
+header,
+main,
+footer {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+header,
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: baseline;
+}
+
+header .name {
+  margin-right: auto;
+  font-family: Georgia, serif;
+  font-size: 1.375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+h1,
+h2 {
+  font-family: Georgia, serif;
+  line-height: 1.2;
+}
+
+h1 {
+  margin: 1.5rem 0 0.75rem;
+  font-size: clamp(2rem, 6vw, 2.75rem);
+}
+
+h2 {
+  margin: 2.25rem 0 0.5rem;
+  font-size: 1.5rem;
+}
+
+a {
+  color: var(--plum);
+}
+
+a:focus-visible {
+  outline: 3px solid var(--plum);
+  outline-offset: 3px;
+}
+
+li {
+  margin: 0.4rem 0;
+}
+
+.lead {
+  font-size: 1.25rem;
+}
+
+.muted,
+footer {
+  color: var(--muted);
+}
+
+.summary {
+  margin: 1.5rem 0;
+  padding: 0.25rem 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+footer {
+  margin-top: 2.5rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.9375rem;
+}
+
+footer p {
+  flex-basis: 100%;
+  margin: 0;
+}

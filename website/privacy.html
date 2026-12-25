@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy: Boshi Health</title>
+    <meta name="description" content="What Boshi does with your health records, in plain words." />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <a class="name" href="index.html">Boshi Health</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+    </header>
+    <main>
+      <h1>Privacy</h1>
+      <p class="muted">Last updated: [DATE]</p>
+      <div class="summary">
+        <p>
+          <strong>In short:</strong> your records stay on the server your household uses. The Boshi
+          project doesn’t receive them, can’t see them, and doesn’t sell or share them.
+        </p>
+      </div>
+      <p>
+        “We” means the Boshi Health project. “Your server” means the computer that runs your
+        household’s copy of Boshi. This page covers Boshi as we publish it. Someone who changes the
+        software, or runs it for you, may handle data differently.
+      </p>
+
+      <h2>What Boshi stores on your server</h2>
+      <ul>
+        <li>
+          What your household types in, uploads or imports, such as names, birth dates, health
+          records, documents and photos.
+        </li>
+        <li>Records from a patient portal, if you connect one.</li>
+        <li>Accounts for the people who sign in.</li>
+        <li>
+          The access keys a portal gives Boshi, which are stored encrypted. You type your portal
+          password on the portal’s own page, so Boshi never sees it.
+        </li>
+      </ul>
+
+      <h2>Who can see it</h2>
+      <ul>
+        <li><strong>Household admins</strong> can see everyone’s records.</li>
+        <li>
+          <strong>Other people in the household</strong> see what the household’s settings allow.
+          Everyone can see the names and contact details of care providers, but not who sees them
+          unless they can also see that person’s records.
+        </li>
+        <li>
+          <strong>Whoever runs your server</strong> may be able to reach everything on it, including
+          backups.
+        </li>
+      </ul>
+
+      <h2>Patient portals</h2>
+      <p>
+        Connecting a portal is optional. You sign in on the portal’s own page and approve what Boshi
+        may read. Boshi only reads from the portal and never changes anything there. Records go
+        directly from the portal to your server and are used only to show and keep your household’s
+        record.
+      </p>
+      <p>
+        You can disconnect a portal in Boshi at any time. That deletes its access keys from your
+        server and stops new records coming in. Records already brought in stay. You can also remove
+        Boshi’s access in your portal’s own settings, if it offers that.
+      </p>
+
+      <h2>When information leaves your server</h2>
+      <ul>
+        <li>
+          <strong>Portals you connect.</strong> Boshi contacts them to sign you in and collect
+          records.
+        </li>
+        <li>
+          <strong>Directions.</strong> If you ask for directions to a care provider, the place is
+          sent to the map app you chose.
+        </li>
+        <li>
+          <strong>Links.</strong> Opening a website link in a document takes you to that website.
+        </li>
+        <li><strong>Exports and downloads.</strong> You decide where those files go.</li>
+      </ul>
+
+      <h2>Usage data</h2>
+      <p>
+        Boshi doesn’t send us any usage data today. We plan to add anonymous usage data, such as
+        which features are used, error reports and version numbers. It would never include health
+        information, names, or anything that identifies your family or server. The setting is on by
+        default, and an admin can turn it off during setup or in Settings. We’ll update this page
+        before anything is sent.
+      </p>
+
+      <h2>Keeping and deleting records</h2>
+      <p>
+        Records stay on your server until your household deletes them. Records from a portal can be
+        hidden in Boshi, but not deleted there. Deleted entries can remain in the server’s history
+        and in backups until whoever runs the server clears them. We hold no copy, so we can’t
+        delete or recover records for you.
+      </p>
+
+      <h2>Security</h2>
+      <p>
+        Whoever runs your server is responsible for keeping it updated, backed up and protected,
+        including encrypting its disk. Boshi is currently meant for use on a home network or VPN,
+        not the open internet.
+      </p>
+
+      <h2>This website and contacting us</h2>
+      <p>
+        We don’t add trackers, ads or cookies to this website. The company that hosts it may keep
+        basic visitor logs, such as IP addresses. If you email us, we use your message only to reply
+        and to improve Boshi. Please don’t send health information.
+      </p>
+
+      <h2>Changes and questions</h2>
+      <p>
+        If this page changes, we’ll update the date at the top. Earlier versions are kept with the
+        <a href="https://github.com/boshihealth/boshi">source code</a>. Questions:
+        <a href="mailto:contact@example.com">contact@example.com</a>.
+      </p>
+    </main>
+    <footer>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a href="https://github.com/boshihealth/boshi">Source code</a>
+      <a href="mailto:contact@example.com">Contact</a>
+      <p>
+        Boshi Health is built on Medplum. “Medplum” is a trademark of Orangebot, Inc. Boshi Health
+        is an independent project and is not affiliated with or endorsed by Medplum.
+      </p>
+    </footer>
+  </body>
+</html>
