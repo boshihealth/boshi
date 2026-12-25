@@ -15,7 +15,10 @@ import { documentItem, documentTypeLabel, type RecordItem } from './records.ts';
 export const UPLOAD_ACCEPT = 'application/pdf,image/*,.xml,text/xml,application/xml';
 
 /** The kind of viewer a file needs. */
-export type FileKind = 'pdf' | 'image' | 'xml' | 'other';
+export type FileKind = 'pdf' | 'image' | 'xml' | 'html' | 'text' | 'other';
+
+/** What a parent can upload; portals and imported files can also have web pages and plain text. */
+const UPLOAD_KINDS: readonly FileKind[] = ['pdf', 'image', 'xml'];
 
 export function fileKind(contentType: string | undefined, name = ''): FileKind {
   const type = contentType ?? '';
@@ -25,15 +28,28 @@ export function fileKind(contentType: string | undefined, name = ''): FileKind {
   if (type.startsWith('image/')) {
     return 'image';
   }
+  if (/^(text\/html|application\/xhtml\+xml)\b/.test(type)) {
+    return 'html';
+  }
   if (type.includes('xml') || /\.xml$/i.test(name)) {
     return 'xml';
   }
-  return 'other';
+  return type.startsWith('text/plain') ? 'text' : 'other';
+}
+
+/**
+ * The copy of a document to open: portals can send one note in several formats, e.g. a web page
+ * and RTF, so the first that is here and can be shown is best.
+ */
+export function bestAttachment(doc: DocumentReference): Attachment | undefined {
+  const all = doc.content.map((c) => c.attachment);
+  const here = all.filter((a) => a.url ?? a.data);
+  return here.find((a) => fileKind(a.contentType, a.title) !== 'other') ?? here[0] ?? all[0];
 }
 
 /** Returns a plain error for a file Boshi will not keep, or undefined if it is fine. */
 export function checkUploadFile(file: { name: string; type: string; size: number }) {
-  if (fileKind(file.type, file.name) === 'other') {
+  if (!UPLOAD_KINDS.includes(fileKind(file.type, file.name))) {
     return 'Boshi can keep PDFs, photos, screenshots and CCD files (.xml). Try one of those.';
   }
   if (file.size === 0) {

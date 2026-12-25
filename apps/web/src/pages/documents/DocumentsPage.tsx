@@ -25,7 +25,9 @@ import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
 import {
   documentTypesPresent,
+  bestAttachment,
   fileKind,
+  type FileKind,
   filterDocuments,
   isCurrentDocument,
   isListedDocument,
@@ -343,7 +345,14 @@ function badgeColor(typeCode: string | undefined): string {
   return 'plum';
 }
 
-const OPEN_LABEL = { pdf: 'View PDF', image: 'View photo', xml: 'View summary', other: 'Open' };
+const OPEN_LABEL: Record<FileKind, string> = {
+  pdf: 'View PDF',
+  image: 'View photo',
+  xml: 'View summary',
+  html: 'View note',
+  text: 'View note',
+  other: 'Open',
+};
 
 function Timeline({
   entries,
@@ -363,7 +372,8 @@ function Timeline({
       style={{ listStyle: 'none' }}
     >
       {entries.map((entry, i) => {
-        const attachment = docs.find((d) => d.id === entry.id)?.content[0]?.attachment;
+        const doc = docs.find((d) => d.id === entry.id);
+        const attachment = doc && bestAttachment(doc);
         const kind = fileKind(attachment?.contentType, attachment?.title);
         const last = i === entries.length - 1;
         return (

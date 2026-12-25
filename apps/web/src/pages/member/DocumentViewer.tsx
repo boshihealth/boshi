@@ -16,17 +16,40 @@ import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { parseCda, type CdaDocument } from '../../member/ccda.ts';
-import { canChangeDocument, fileKind, type FileKind } from '../../member/documents.ts';
+import { parseCda, type CdaDocument, type NarrativeNode } from '../../member/ccda.ts';
+import {
+  bestAttachment,
+  canChangeDocument,
+  fileKind,
+  type FileKind,
+} from '../../member/documents.ts';
+import { parseHtmlNote } from '../../member/html-note.ts';
 import { documentItem, formatRecordDate } from '../../member/records.ts';
 import { base64ToBlob, isOwnFile } from '../../transfer/files.ts';
-import { CcdView } from './CcdView.tsx';
+import { CcdView, Narrative } from './CcdView.tsx';
 import { PdfPages } from './PdfPages.tsx';
 
 type ViewState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; kind: FileKind; blob: Blob; url: string; ccd?: CdaDocument | undefined };
+  | {
+      status: 'ready';
+      kind: FileKind;
+      blob: Blob;
+      url: string;
+      fileName: string;
+      ccd?: CdaDocument | undefined;
+      note?: NarrativeNode[] | undefined;
+      text?: string | undefined;
+    };
+
+/** The name a downloaded copy gets when the file came without one. */
+const FILE_NAMES: Partial<Record<FileKind, string>> = {
+  pdf: 'document.pdf',
+  xml: 'document.xml',
+  html: 'document.html',
+  text: 'document.txt',
+};
 
 /**
  * Shows one document. The file is fetched through the signed-in Medplum client (which handles
@@ -49,7 +72,6 @@ export function DocumentViewer({
   const phone = useMediaQuery('(max-width: 36em)');
   const [state, setState] = useState<ViewState>({ status: 'loading' });
   const item = documentItem(doc);
-  const fileName = doc.content[0]?.attachment.title;
   const changeable = canChangeDocument(doc);
 
   useEffect(() => {
@@ -61,7 +83,7 @@ export function DocumentViewer({
       const fresh = doc.id
         ? await medplum.readResource('DocumentReference', doc.id, { cache: 'no-cache' })
         : doc;
-      const attachment = fresh.content[0]?.attachment;
+      const attachment = bestAttachment(fresh);
       let blob: Blob;
       if (attachment?.data) {
         // A short text kept inside the record, e.g. in an imported file.
@@ -82,16 +104,22 @@ export function DocumentViewer({
       }
       // A web page instead of the file means the link went somewhere other than Medplum's
       // file storage (for example a wrong server address); never show that page as the file.
-      if (blob.type.startsWith('text/html')) {
+      const kind = fileKind(attachment.contentType ?? blob.type, attachment.title);
+      if (blob.type.startsWith('text/html') && kind !== 'html') {
         throw new Error('not the file');
       }
-      const kind = fileKind(attachment.contentType ?? blob.type, attachment.title);
       const ccd = kind === 'xml' ? parseCda(await blob.text()) : undefined;
+      const note = kind === 'html' ? parseHtmlNote(await blob.text()) : undefined;
+      const text = kind === 'text' ? await blob.text() : undefined;
       if (run.cancelled) {
         return;
       }
-      objectUrl = URL.createObjectURL(blob);
-      setState({ status: 'ready', kind, blob, url: objectUrl, ccd });
+      // A web page someone else wrote must never open as a page of Boshi's: only as a download.
+      objectUrl = URL.createObjectURL(
+        kind === 'html' ? new Blob([blob], { type: 'application/octet-stream' }) : blob,
+      );
+      const fileName = attachment.title ?? FILE_NAMES[kind] ?? 'document';
+      setState({ status: 'ready', kind, blob, url: objectUrl, fileName, ccd, note, text });
     })().catch(() => {
       if (!run.cancelled) {
         setState({
@@ -138,10 +166,21 @@ export function DocumentViewer({
                   This file is not a health summary we can show here. You can download it.
                 </Text>
               ))}
+            {state.kind === 'html' &&
+              (state.note ? (
+                <Narrative nodes={state.note} />
+              ) : (
+                <Text size="sm">There is no text in this note. You can download it.</Text>
+              ))}
+            {state.kind === 'text' && (
+              <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {state.text}
+              </Text>
+            )}
             {state.kind === 'other' && (
               <Text size="sm">We can't show this kind of file here. You can download it.</Text>
             )}
-            <Anchor href={state.url} download={fileName ?? 'document'} size="sm">
+            <Anchor href={state.url} download={state.fileName} size="sm">
               Download a copy
             </Anchor>
           </>

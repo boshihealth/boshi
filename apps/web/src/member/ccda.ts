@@ -91,6 +91,9 @@ export function detectCda(xml: string): CdaInfo | undefined {
 /** The HTML tags a narrative may become. Nothing else is ever rendered. */
 export type NarrativeTag =
   | 'p'
+  | 'div'
+  | 'h4'
+  | 'pre'
   | 'ul'
   | 'ol'
   | 'li'

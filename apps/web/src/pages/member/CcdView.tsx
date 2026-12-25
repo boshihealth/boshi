@@ -43,10 +43,7 @@ function SectionView({ section, level }: { section: CdaSection; level: 4 | 5 | 6
         {section.title}
       </Title>
       {section.narrative.length > 0 ? (
-        // Wide tables scroll sideways inside the section instead of stretching the page.
-        <Typography style={{ overflowX: 'auto', fontSize: 'var(--mantine-font-size-sm)' }}>
-          <div>{renderNodes(section.narrative)}</div>
-        </Typography>
+        <Narrative nodes={section.narrative} />
       ) : (
         section.sections.length === 0 && (
           <Text size="sm" c="dimmed">
@@ -62,6 +59,16 @@ function SectionView({ section, level }: { section: CdaSection; level: 4 | 5 | 6
         </Stack>
       )}
     </Box>
+  );
+}
+
+/** Text from a file, as the short list of safe tags it was reduced to. */
+export function Narrative({ nodes }: { nodes: NarrativeNode[] }) {
+  return (
+    // Wide tables scroll sideways inside it instead of stretching the page.
+    <Typography style={{ overflowX: 'auto', fontSize: 'var(--mantine-font-size-sm)' }}>
+      <div>{renderNodes(nodes)}</div>
+    </Typography>
   );
 }
 

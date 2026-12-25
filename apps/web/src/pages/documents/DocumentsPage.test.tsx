@@ -236,6 +236,47 @@ describe('DocumentsPage', () => {
     expect(within(dialog).queryByRole('link', { name: 'Download a copy' })).toBeNull();
   }, 20_000);
 
+  it('shows a portal’s web page note as plain text, and nothing it could load or run', async () => {
+    const { medplum, user } = await setup(async (m, hana) => {
+      await m.createResource(
+        doc(hana, 'Progress note', '11506-3', {
+          meta: { source: sourceUri('epic', 'https://portal.test/R4') },
+          content: [
+            { attachment: { url: 'Binary/rtf', contentType: 'text/rtf' } },
+            { attachment: { url: 'Binary/page', contentType: 'text/html' } },
+          ],
+        }),
+      );
+    });
+    const page = `<html><head><style>p{}</style></head><body><h2>Plan</h2>
+      <p onclick="x()">Rest and <b>fluids</b>.<script>alert(1)</script></p>
+      <img src="https://tracker.test/x.png"><a href="javascript:x()">More</a>
+      <table><tr><td colspan="2">Temp</td></tr></table></body></html>`;
+    const download = vi
+      .spyOn(medplum, 'download')
+      .mockResolvedValue(new Blob([page], { type: 'text/html' }));
+    const created: Blob[] = [];
+    URL.createObjectURL = (blob: Blob) => {
+      created.push(blob);
+      return 'blob:test';
+    };
+    URL.revokeObjectURL = vi.fn();
+
+    await user.click(await screen.findByRole('button', { name: 'Open Progress note' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Progress note' });
+    expect(await within(dialog).findByRole('heading', { name: 'Plan' })).toBeDefined();
+    expect(download).toHaveBeenCalledWith('Binary/page');
+    expect(within(dialog).getByText('fluids').tagName).toBe('STRONG');
+    expect(within(dialog).getByText(/More/)).toBeDefined();
+    expect(within(dialog).getByRole('cell', { name: 'Temp' })).toBeDefined();
+    expect(dialog.querySelector('script, style, img, [onclick], a[href^="javascript"]')).toBeNull();
+    expect(dialog.textContent).not.toContain('alert');
+    // Opened by mistake, the copy must not run as a page of Boshi's.
+    expect(created.map((b) => b.type)).toEqual(['application/octet-stream']);
+    const copy = within(dialog).getByRole('link', { name: 'Download a copy' });
+    expect(copy.getAttribute('download')).toBe('document.html');
+  }, 20_000);
+
   it('edits a document’s details and keeps the file', async () => {
     const { medplum, user } = await setup(async (m, hana) => {
       await m.createResource(doc(hana, 'Scan', '11506-3'));
