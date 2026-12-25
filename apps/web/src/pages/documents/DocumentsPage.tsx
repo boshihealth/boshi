@@ -19,8 +19,7 @@ import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { IconFileText, IconFolderOpen, IconSearch, IconUpload } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
@@ -60,12 +59,8 @@ export function DocumentsPage() {
   const [type, setType] = useState('all');
   const [showOlder, setShowOlder] = useState(false);
   const [uploading, setUploading] = useState(false);
-  // The open document is a step in the browser's history, so Back closes it and shows the list.
-  const location = useLocation();
-  const navigate = useNavigate();
-  const openId = (location.state as { documentId?: string } | null)?.documentId;
+  const [openId, setOpenId] = useState<string>();
   const [step, setStep] = useState<'view' | 'edit' | 'remove'>('view');
-  const closedAt = useRef<string>(undefined);
   const [removeBusy, setRemoveBusy] = useState(false);
 
   useEffect(() => {
@@ -110,19 +105,12 @@ export function DocumentsPage() {
   const olderCount = docs.filter((d) => !isCurrentDocument(d)).length;
   const filtering = query.trim() !== '' || activeType !== 'all';
   const open = openId ? docs.find((d) => d.id === openId) : undefined;
-  const openDocument = (documentId: string) => {
+  const openDocument = (id: string) => {
     setStep('view');
-    void navigate(
-      { pathname: location.pathname, search: location.search },
-      { state: { documentId } },
-    );
+    setOpenId(id);
   };
   const closeDocument = () => {
-    // Going back takes a moment; a second tap must not leave the page as well.
-    if (openId && closedAt.current !== location.key) {
-      closedAt.current = location.key;
-      void navigate(-1);
-    }
+    setOpenId(undefined);
   };
   const openUpload = () => {
     setUploading(true);

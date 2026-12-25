@@ -1,21 +1,11 @@
-import {
-  Alert,
-  Button,
-  Card,
-  Grid,
-  Group,
-  Loader,
-  Modal,
-  SimpleGrid,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Button, Card, Grid, Group, Loader, SimpleGrid, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import type { Appointment, Task } from '@medplum/fhirtypes';
 import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
 import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { Modal } from '../components/Popup.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { AppointmentList } from '../home/AppointmentList.tsx';
 import { AppointmentModal } from '../home/AppointmentModal.tsx';

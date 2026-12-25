@@ -1,5 +1,6 @@
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { Modal } from './Popup.tsx';
 
 interface ConfirmRemoveModalProps {
   /** e.g. "Remove this document?" */

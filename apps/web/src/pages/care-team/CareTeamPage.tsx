@@ -10,7 +10,6 @@ import {
   Group,
   Loader,
   Menu,
-  Modal,
   Paper,
   NativeSelect,
   SimpleGrid,
@@ -31,6 +30,7 @@ import {
   IconUserPlus,
 } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import {
   alsoSeesLabel,
   byName,

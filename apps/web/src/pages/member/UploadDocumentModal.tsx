@@ -1,20 +1,11 @@
-import {
-  Alert,
-  Button,
-  FileButton,
-  Group,
-  Input,
-  Modal,
-  Progress,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Button, FileButton, Group, Input, Progress, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { ContentType, createReference } from '@medplum/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useEffect, useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { loadProviderNames, type ProviderName } from '../../care-team/providers.ts';
 import { detectCda, isXmlFile, type CdaInfo } from '../../member/ccda.ts';
 import {

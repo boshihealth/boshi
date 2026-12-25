@@ -1,7 +1,8 @@
 import { toNdjson } from '@boshi/phr';
-import { Alert, Button, Group, Modal, Radio, Select, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Radio, Select, Stack, Text } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
 import { exportRecords, type ExportResult } from '../../transfer/export-records.ts';

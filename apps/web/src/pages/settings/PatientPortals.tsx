@@ -1,8 +1,9 @@
-import { Alert, Button, Group, Modal, Select, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { Modal } from '../../components/Popup.tsx';
 import { memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
 import {

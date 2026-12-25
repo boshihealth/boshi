@@ -1,9 +1,10 @@
-import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, PasswordInput, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useMedplum } from '@medplum/react-hooks';
 import type { User } from '@medplum/fhirtypes';
 import { useState, type SyntheticEvent } from 'react';
 import { useMatch, useNavigate } from 'react-router';
+import { Modal } from '../components/Popup.tsx';
 import { signIn } from '../auth.ts';
 import {
   MEMBER_TABS,

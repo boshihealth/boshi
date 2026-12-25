@@ -1,5 +1,6 @@
-import { Alert, Button, Group, Modal, Progress, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Progress, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
 import type { PortalConnection, SyncResult } from '../../portals/connector-api.ts';
 import { kindsOf } from '../../transfer/record-kinds.ts';

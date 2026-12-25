@@ -5,7 +5,6 @@ import {
   Button,
   Checkbox,
   Group,
-  Modal,
   Stack,
   Text,
   TextInput,
@@ -15,6 +14,7 @@ import { notifications } from '@mantine/notifications';
 import type { CareTeam, Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import {
   emptyProvider,
   providerToInput,

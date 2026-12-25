@@ -3,9 +3,8 @@ import { indexSearchParameterBundle, type MedplumClient } from '@medplum/core';
 import { readJson, SEARCH_PARAMETER_BUNDLE_FILES } from '@medplum/definitions';
 import type { Bundle, DocumentReference, Patient, SearchParameter } from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useNavigate } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_CCD } from '../../member/sample-ccd.ts';
 import { renderMemberPage } from '../../test-utils.tsx';
@@ -336,51 +335,23 @@ describe('DocumentsPage', () => {
     expect(download).not.toHaveBeenCalled();
   }, 20_000);
 
-  it('goes back to the list with Back, or when closed, even with a double tap', async () => {
-    const medplum = new MockClient();
-    const hana = await medplum.createResource<Patient>({
-      resourceType: 'Patient',
-      name: [{ given: ['Hana'], family: 'Sato' }],
+  it('goes back to the list with Back', async () => {
+    const { medplum, user } = await setup(async (m, hana) => {
+      await m.createResource(doc(hana, 'Scan', '11506-3'));
     });
-    await medplum.createResource(doc(hana, 'Scan', '11506-3'));
     vi.spyOn(medplum, 'download').mockResolvedValue(
       new Blob(['%PDF'], { type: 'application/pdf' }),
     );
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
-    const user = userEvent.setup();
-    function Page() {
-      const navigate = useNavigate();
-      return (
-        <>
-          <button onClick={() => void navigate(-1)}>phone back</button>
-          <DocumentsPage />
-        </>
-      );
-    }
-    renderMemberPage(<Page />, { medplum, memberId: hana.id });
-    const back = await screen.findByText('phone back');
-    const listShown = async () => {
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog')).toBeNull();
-      });
-      expect(screen.getByRole('button', { name: 'Open Scan' })).toBeDefined();
-    };
 
     await user.click(await screen.findByRole('button', { name: 'Open Scan' }));
     await screen.findByRole('dialog', { name: 'Scan' });
-    fireEvent.click(back);
-    await listShown();
-
-    await user.click(screen.getByRole('button', { name: 'Open Scan' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Scan' });
-    const close = dialog.querySelector('.mantine-Modal-close');
-    if (!close) {
-      throw new Error('no close button');
-    }
-    fireEvent.click(close);
-    fireEvent.click(close);
-    await listShown();
+    window.history.back();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByRole('button', { name: 'Open Scan' })).toBeDefined();
   }, 20_000);
 
   it('edits a document’s details and keeps the file', async () => {

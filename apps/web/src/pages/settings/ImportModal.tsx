@@ -4,20 +4,11 @@ import {
   type ParsedFile,
   type SourcePatient,
 } from '@boshi/phr';
-import {
-  Alert,
-  Button,
-  FileInput,
-  Group,
-  Modal,
-  Progress,
-  Select,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Button, FileInput, Group, Progress, Select, Stack, Text } from '@mantine/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { formatBirthDate, memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
 import { importRecords, type ImportCounts } from '../../transfer/import-records.ts';

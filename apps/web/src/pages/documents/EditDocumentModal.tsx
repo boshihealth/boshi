@@ -1,10 +1,11 @@
 import { DocumentTypes } from '@boshi/fhir-model';
-import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useEffect, useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { loadProviderNames, type ProviderName } from '../../care-team/providers.ts';
 import {
   documentDetails,

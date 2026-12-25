@@ -1,8 +1,9 @@
-import { Button, Group, Modal, NumberInput, SegmentedControl, Stack } from '@mantine/core';
+import { Button, Group, NumberInput, SegmentedControl, Stack } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 import { notifications } from '@mantine/notifications';
 import type { Observation } from '@medplum/fhirtypes';
 import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
+import { Modal } from '../components/Popup.tsx';
 import { profileReference } from '../home/profile.ts';
 import { useState } from 'react';
 import { parsePickerDateTime, toPickerDateTime } from '../home/dates.ts';

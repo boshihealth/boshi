@@ -1,9 +1,10 @@
-import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import type { Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState, type SyntheticEvent } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { applyMemberInput, memberInputOf, type MemberInput } from '../../household.ts';
 import { householdNames, myPatientId, syncMyDetails } from '../../households/linked.ts';
 import { MemberFields } from '../MemberFields.tsx';

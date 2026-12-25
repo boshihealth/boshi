@@ -47,7 +47,6 @@ import {
   Button,
   Checkbox,
   Group,
-  Modal,
   Radio,
   SimpleGrid,
   Stack,
@@ -68,6 +67,7 @@ import type {
   Procedure,
 } from '@medplum/fhirtypes';
 import { useState, type ReactNode } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { parseTypedDate } from '../../household.ts';
 import { useFormSave } from './useFormSave.ts';
 

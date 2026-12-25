@@ -13,7 +13,6 @@ import {
   Button,
   Fieldset,
   Group,
-  Modal,
   SegmentedControl,
   SimpleGrid,
   Stack,
@@ -28,6 +27,7 @@ import { createReference } from '@medplum/core';
 import type { Patient, VisionPrescription } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { parseTypedDate } from '../../household.ts';
 import { currentAuthor, loadExisting } from '../summary/edit.ts';
 

@@ -7,7 +7,6 @@ import {
   Group,
   Image,
   Loader,
-  Modal,
   Stack,
   Text,
 } from '@mantine/core';
@@ -17,6 +16,7 @@ import { useMedplum } from '@medplum/react-hooks';
 import { notifications } from '@mantine/notifications';
 import { IconPencil, IconPrinter, IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { parseCda, type CdaDocument } from '../../member/ccda.ts';
 import {
   bestAttachment,

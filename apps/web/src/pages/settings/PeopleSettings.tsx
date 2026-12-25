@@ -7,7 +7,6 @@ import {
   Divider,
   Group,
   Loader,
-  Modal,
   Stack,
   Switch,
   Text,
@@ -18,6 +17,7 @@ import { notifications } from '@mantine/notifications';
 import { useMedplum } from '@medplum/react-hooks';
 import type { Patient } from '@medplum/fhirtypes';
 import { useEffect, useState } from 'react';
+import { Modal } from '../../components/Popup.tsx';
 import { householdNames } from '../../households/linked.ts';
 import { InviteForm, type InviteOutcome } from '../../people/InviteForm.tsx';
 import { InviteLinkPanel } from '../../people/InviteLinkPanel.tsx';

@@ -1,5 +1,6 @@
-import { Button, Group, Modal, Stack } from '@mantine/core';
+import { Button, Group, Stack } from '@mantine/core';
 import { useState } from 'react';
+import { Modal } from '../components/Popup.tsx';
 import { memberDisplayName } from '../household.ts';
 import { useMembers } from '../members/MembersContext.tsx';
 import { VisitForm } from '../pages/summary/VisitForms.tsx';

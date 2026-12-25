@@ -1,7 +1,8 @@
-import { Alert, Badge, Button, Divider, Drawer, Group, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Divider, Group, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconEye, IconEyeOff, IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Drawer } from '../../components/Popup.tsx';
 import { formatRecordDate, type RecordItem } from '../../member/records.ts';
 import { BADGE_COLORS } from './SummarySection.tsx';
 
