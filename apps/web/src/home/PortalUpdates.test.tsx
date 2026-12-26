@@ -11,7 +11,7 @@ vi.mock('../portals/connector-api.ts', () => ({ loadConnections: vi.fn() }));
 
 const DAY = 24 * 60 * 60_000;
 
-async function show({ admin = true, days = 31 } = {}) {
+async function show({ admin = true, days = 31, signInEnded = false } = {}) {
   const medplum = new MockClient();
   vi.spyOn(medplum, 'isProjectAdmin').mockReturnValue(admin);
   vi.spyOn(medplum, 'isSuperAdmin').mockReturnValue(false);
@@ -27,6 +27,8 @@ async function show({ admin = true, days = 31 } = {}) {
     signInEndsAt: '2026-01-01T01:00:00Z',
     sandbox: true,
     staysSignedIn: false,
+    signInEnded,
+    nightly: true,
     approved: true,
     lastSync: {
       at: new Date(Date.now() - days * DAY).toISOString(),
@@ -69,6 +71,13 @@ describe('PortalUpdates', () => {
       expect(loadConnections).toHaveBeenCalled();
     });
     expect(screen.queryByText(/out of date/)).toBeNull();
+  });
+
+  it('asks for a new sign-in when the portal ended one that lasted', async () => {
+    await show({ days: 1, signInEnded: true });
+    expect(
+      await screen.findByText('Jane Doe, Epic test portal: sign in again to get new records'),
+    ).toBeDefined();
   });
 
   it('asks nothing for people who aren’t household admins', async () => {

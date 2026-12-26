@@ -23,6 +23,10 @@ export interface PortalConnection {
   signInEndsAt: string;
   /** Boshi can go on reading for as long as the person allowed on the portal's page. */
   staysSignedIn: boolean;
+  /** It did stay signed in, but the portal ended that: someone has to sign in again. */
+  signInEnded?: boolean;
+  /** Updates by itself every night, for as long as it stays signed in. */
+  nightly: boolean;
   /** Records come in by themselves after each sign-in to the portal. */
   approved: boolean;
   /** Records are being brought in right now. */
@@ -107,6 +111,16 @@ export async function startConnection(
 /** Starts bringing a connection's records in; `loadConnections` then tells how it is going. */
 export const bringInRecords = (medplum: MedplumClient, id: string): Promise<unknown> =>
   callBoshiService(medplum, CONNECTOR, 'POST', `/connections/${encodeURIComponent(id)}/sync`);
+
+/** Turns a connection's nightly updates on or off. */
+export const setNightlyUpdates = (
+  medplum: MedplumClient,
+  id: string,
+  on: boolean,
+): Promise<unknown> =>
+  callBoshiService(medplum, CONNECTOR, 'POST', `/connections/${encodeURIComponent(id)}/nightly`, {
+    on,
+  });
 
 export const disconnectPortal = (medplum: MedplumClient, id: string): Promise<unknown> =>
   callBoshiService(medplum, CONNECTOR, 'DELETE', `/connections/${encodeURIComponent(id)}`);

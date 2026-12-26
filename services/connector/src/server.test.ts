@@ -255,6 +255,7 @@ async function start(
     fetch: network.fetch,
     now: () => clock,
     log,
+    wait: () => Promise.resolve(),
   });
   server = createConnectorServer({ connections, webOrigin: WEB, log, ...options });
   await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
@@ -294,7 +295,7 @@ async function start(
     expect(location.origin + location.pathname).toBe(`${WEB}/settings`);
     return location.searchParams.get('portal');
   };
-  return { call, as, list, connect, begin, back };
+  return { connections, call, as, list, connect, begin, back };
 }
 
 describe('connecting a portal', () => {
@@ -329,6 +330,7 @@ describe('connecting a portal', () => {
           connectedAt: '2026-01-01T00:00:00.000Z',
           signInEndsAt: '2026-01-01T01:00:00.000Z',
           staysSignedIn: false,
+          nightly: true,
           approved: false,
         },
       ],
@@ -558,6 +560,191 @@ describe('staying signed in', () => {
     const app = await start();
     expect(await signIn(app)).toBe('failed');
     expect(await signIn(app)).toBe('connected');
+  });
+});
+
+describe('nightly updates', () => {
+  const HOUR = 60 * 60_000;
+  /** After every connection's own time that night. */
+  const NIGHT = Date.parse('2026-01-02T10:00:00Z');
+
+  /** A connection that stays signed in and was updated in the afternoon before. */
+  async function connected() {
+    clock = Date.parse('2026-01-01T15:00:00Z');
+    network.register = 'yes';
+    const app = await start();
+    const signIn = async () => {
+      const { cookie, state } = await app.begin();
+      return app.back({ state, code: 'good-code' }, cookie);
+    };
+    await signIn();
+    const connection = async () => (await app.list()).connections[0];
+    const id = (await connection())?.id ?? '';
+    await app.call(`/connections/${id}/sync`, { method: 'POST', headers: app.as('ann') });
+    await expect.poll(async () => (await connection())?.lastSync?.at).toBeDefined();
+    /** Looks for what is due, and waits until nothing is coming in any more. */
+    const look = async () => {
+      await app.connections.updateDue();
+      await expect.poll(async () => (await connection())?.syncing).toBeUndefined();
+    };
+    const turn = (on: unknown, token = 'ann') =>
+      app.call(`/connections/${id}/nightly`, {
+        method: 'POST',
+        headers: { ...app.as(token), 'content-type': 'application/json' },
+        body: JSON.stringify({ on }),
+      });
+    const tries = () => lines.filter((l) => l.startsWith('nightly update: try'));
+    return { app, id, signIn, connection, look, turn, tries };
+  }
+
+  it('brings records in once a night, with nobody signed in', async () => {
+    const { connection, look, tries } = await connected();
+    clock = Date.parse('2026-01-02T07:59:00Z');
+    await look();
+    expect(tries()).toEqual([]);
+    clock = NIGHT;
+    await look();
+    expect((await connection())?.lastSync?.at).toBe('2026-01-02T10:00:00.000Z');
+    clock += 12 * HOUR;
+    await look();
+    expect(tries()).toEqual(['nightly update: try 1 of 3']);
+    clock = NIGHT + 24 * HOUR;
+    await look();
+    expect(tries()).toHaveLength(2);
+    expect(lines.join('\n')).not.toMatch(/PRIVATE|renewed-|key-1|Pat |jane/);
+  });
+
+  it('catches up when the server was off for the night, also after a restart', async () => {
+    const { tries } = await connected();
+    clock = NIGHT + 5 * HOUR;
+    // Another process with the same saved connections, as after a restart.
+    server?.close();
+    const again = await start();
+    await again.connections.updateDue();
+    expect(tries()).toHaveLength(1);
+    await expect
+      .poll(async () => (await again.list()).connections[0]?.lastSync?.at)
+      .toBe('2026-01-02T15:00:00.000Z');
+  });
+
+  it('tries an unreachable portal three times, an hour apart, then the next night', async () => {
+    const { connection, look, tries } = await connected();
+    network.portalDown = true;
+    clock = NIGHT;
+    for (const minutes of [0, 30, 30, 30, 30, 60, 300]) {
+      clock += minutes * 60_000;
+      await look();
+    }
+    expect(tries()).toHaveLength(3);
+    expect(await connection()).toMatchObject({ staysSignedIn: true, syncFailed: true });
+    network.portalDown = false;
+    clock = NIGHT + 24 * HOUR;
+    await look();
+    expect(tries()).toHaveLength(4);
+    expect(await connection()).not.toHaveProperty('syncFailed');
+  });
+
+  it('tries again when the portal stopped answering halfway', async () => {
+    const { connection, look, tries } = await connected();
+    network.onRecords = () => {
+      network.portalDown = true;
+      return Promise.resolve();
+    };
+    clock = NIGHT;
+    await look();
+    expect((await connection())?.lastSync?.problems).toContainEqual({
+      type: 'Coverage',
+      reason: 'failed',
+    });
+    network.onRecords = undefined;
+    network.portalDown = false;
+    clock += HOUR;
+    await look();
+    clock += HOUR;
+    await look();
+    expect(tries()).toHaveLength(2);
+    expect((await connection())?.lastSync?.problems).toEqual([]);
+  });
+
+  it('stops when the portal ended the sign-in, until someone signs in again', async () => {
+    const { connection, look, signIn, tries } = await connected();
+    network.registered = undefined;
+    clock = NIGHT;
+    await look();
+    expect(await connection()).toMatchObject({ staysSignedIn: false, signInEnded: true });
+    clock += 48 * HOUR;
+    await look();
+    expect(tries()).toHaveLength(1);
+
+    expect(await signIn()).toBe('updating');
+    expect(await connection()).toMatchObject({ staysSignedIn: true, nightly: true });
+    expect(await connection()).not.toHaveProperty('signInEnded');
+  });
+
+  it('can be turned off by that household’s admins, and stays off after signing in again', async () => {
+    const { app, id, connection, look, signIn, turn, tries } = await connected();
+    expect((await turn(false, 'bob')).status).toBe(403);
+    expect((await turn(false, 'rae')).status).toBe(404);
+    expect((await turn('no')).status).toBe(400);
+    expect((await turn(false)).status).toBe(200);
+    expect(await signIn()).toBe('updating');
+    await expect.poll(async () => (await connection())?.syncing).toBeUndefined();
+    expect(await connection()).toMatchObject({ nightly: false });
+    clock = NIGHT;
+    await look();
+    expect(tries()).toEqual([]);
+
+    expect((await turn(true)).status).toBe(200);
+    await look();
+    expect(tries()).toHaveLength(1);
+    await app.call(`/connections/${id}`, { method: 'DELETE', headers: app.as('ann') });
+    expect((await turn(true)).status).toBe(404);
+  });
+
+  it('leaves alone what isn’t approved, can’t stay signed in, or is updating already', async () => {
+    const { app, id, connection, look, tries } = await connected();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    network.onRecords = () => held;
+    clock = NIGHT;
+    await app.call(`/connections/${id}/sync`, { method: 'POST', headers: app.as('ann') });
+    await app.connections.updateDue();
+    release();
+    await expect.poll(async () => (await connection())?.syncing).toBeUndefined();
+    expect(tries()).toEqual([]);
+
+    clock += 24 * HOUR;
+    await store.update((data) => {
+      data.connections.forEach((c) => {
+        delete c.approvedAt;
+        delete c.lastSync;
+      });
+    });
+    await look();
+    await store.update((data) => {
+      data.connections.forEach((c) => {
+        c.approvedAt = '2026-01-01T00:00:00Z';
+        delete c.key;
+      });
+    });
+    await look();
+    expect(tries()).toEqual([]);
+  });
+
+  it('does nothing for a member who is gone, or without the connector’s own login', async () => {
+    const { look, tries } = await connected();
+    delete network.members.jane;
+    clock = NIGHT;
+    await look();
+    await look();
+    expect(lines.filter((l) => l.startsWith('nightly update'))).toEqual([
+      'nightly update: skipped, the family member wasn’t found',
+    ]);
+    network.clients.clear();
+    clock += 24 * HOUR;
+    await look();
+    expect(lines).toContain('nightly update: skipped, the connector login no longer works');
+    expect(tries()).toEqual([]);
   });
 });
 

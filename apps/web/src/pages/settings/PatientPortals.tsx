@@ -11,6 +11,7 @@ import {
   disconnectPortal,
   loadConnections,
   openPortal,
+  setNightlyUpdates,
   startConnection,
   TEST_PORTAL_ID,
   type ConnectionList,
@@ -164,10 +165,11 @@ export function PatientPortals() {
           <ConnectionCard
             connection={c}
             memberName={memberName(c.memberId)}
-            signedIn={c.staysSignedIn || Date.parse(c.signInEndsAt) > openedAt}
+            signedIn={!c.signInEnded && (c.staysSignedIn || Date.parse(c.signInEndsAt) > openedAt)}
             busy={busy === c.id}
             disabled={!!busy}
             onBringIn={() => void change(c, bringInRecords)}
+            onNightly={(on) => void change(c, (client, id) => setNightlyUpdates(client, id, on))}
             onSignIn={() => void signIn({ connectionId: c.id }, c.id)}
             onDisconnect={() => void change(c, disconnectPortal)}
           />

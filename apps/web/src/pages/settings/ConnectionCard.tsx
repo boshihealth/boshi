@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Progress, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Progress, Stack, Switch, Text } from '@mantine/core';
 import { useState } from 'react';
 import { Modal } from '../../components/Popup.tsx';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
@@ -19,6 +19,7 @@ interface ConnectionCardProps {
   busy: boolean;
   disabled: boolean;
   onBringIn: () => void;
+  onNightly: (on: boolean) => void;
   onSignIn: () => void;
   onDisconnect: () => void;
 }
@@ -31,6 +32,7 @@ export function ConnectionCard({
   busy,
   disabled,
   onBringIn,
+  onNightly,
   onSignIn,
   onDisconnect,
 }: ConnectionCardProps) {
@@ -50,8 +52,12 @@ export function ConnectionCard({
         <Text size="sm" c="dimmed">
           {c.approved
             ? c.staysSignedIn
-              ? 'Stays signed in. Choose Update now to get new records.'
-              : 'Updates each time you sign in to the portal.'
+              ? c.nightly
+                ? 'Stays signed in. New records come in every night.'
+                : 'Stays signed in. Choose Update now to get new records.'
+              : c.signInEnded
+                ? 'The portal sign-in has ended. Sign in again to get new records.'
+                : 'Updates each time you sign in to the portal.'
             : signedIn
               ? `Is ${person} the right person? If so, bring in the records.`
               : 'No records yet. Sign in again to bring them in.'}
@@ -63,12 +69,27 @@ export function ConnectionCard({
         <>
           {c.syncFailed && (
             <Alert color="red">
-              Bringing in records stopped before it finished. What was saved is kept; try again to
-              get the rest.
+              Bringing in records stopped before it finished. What was saved is kept;{' '}
+              {!signedIn
+                ? 'sign in again to get the rest.'
+                : c.staysSignedIn && c.nightly
+                  ? 'Boshi tries again by itself, or choose Update now.'
+                  : 'try again to get the rest.'}
             </Alert>
           )}
           {c.lastSync && <LastSync result={c.lastSync} />}
         </>
+      )}
+      {c.approved && c.staysSignedIn && (
+        <Switch
+          label="Update every night"
+          aria-label={`Update every night for ${memberName}, ${c.portalName}`}
+          checked={c.nightly}
+          disabled={disabled}
+          onChange={(e) => {
+            onNightly(e.currentTarget.checked);
+          }}
+        />
       )}
       <Group gap="xs">
         {!signedIn && !c.syncing && (
@@ -138,7 +159,7 @@ export function ConnectionCard({
           <Text>Records from a portal can’t be removed later, only hidden.</Text>
           <Text>
             {c.staysSignedIn
-              ? 'After this, choose Update now whenever you want new records.'
+              ? 'After this, new records come in every night. You can turn that off.'
               : 'After this, new records come in each time you sign in to the portal.'}
           </Text>
           <Group justify="flex-end">

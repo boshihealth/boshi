@@ -63,8 +63,7 @@ export class HouseholdLogins {
   /** The limited login on its own, for work that goes on after the admin's request has ended. */
   session(householdId: string): HouseholdSession {
     return new HouseholdSession(this.medplum, async () => {
-      const saved = this.store.read().logins[householdId];
-      const token = saved && (await this.medplum.signIn(saved.clientId, saved.clientSecret));
+      const token = await this.signIn(householdId);
       if (!token) {
         throw new Error('Medplum refused the connector login.');
       }
@@ -72,10 +71,15 @@ export class HouseholdLogins {
     });
   }
 
+  /** Signs in as the limited login. Undefined if there is none, or it no longer works. */
+  async signIn(householdId: string): Promise<string | undefined> {
+    const saved = this.store.read().logins[householdId];
+    return saved && (await this.medplum.signIn(saved.clientId, saved.clientSecret));
+  }
+
   private async ensureNow(adminToken: string, householdId: string): Promise<string> {
     const policy = await this.ensurePolicy(adminToken);
-    const saved = this.store.read().logins[householdId];
-    const token = saved && (await this.medplum.signIn(saved.clientId, saved.clientSecret));
+    const token = await this.signIn(householdId);
     if (token) {
       return token;
     }

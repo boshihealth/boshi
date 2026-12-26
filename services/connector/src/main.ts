@@ -50,6 +50,9 @@ server.listen(port, host, () => {
   }
 });
 
+// Looks every minute whether a nightly update is due, also one missed while the server was off.
+setInterval(() => void connections.updateDue(), 60_000).unref();
+
 const stop = () => {
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();

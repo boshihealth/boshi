@@ -8,8 +8,8 @@ import { loadConnections } from '../portals/connector-api.ts';
 import { canChangeSettings } from '../settings/household.ts';
 
 /**
- * A portal sign-in often lasts only an hour, so that it has ended is no news. What matters is that
- * records are getting old.
+ * A portal sign-in often lasts only an hour, so that it has ended is no news: what matters is that
+ * records are getting old. It is news when Boshi stayed signed in, because nightly updates stop.
  */
 const OLD_AFTER_DAYS = 30;
 
@@ -17,11 +17,11 @@ interface OldRecords {
   id: string;
   memberId: string;
   portalName: string;
-  /** ISO date-time of the last update. */
-  at: string;
+  /** ISO date-time of the last update. Missing when what is needed is a new portal sign-in. */
+  at?: string;
 }
 
-/** Tells household admins whose portal records haven't been updated for a while. */
+/** Tells household admins whose portal records are old, or need a new portal sign-in. */
 export function PortalUpdates() {
   const medplum = useMedplum();
   const { members = [] } = useMembers();
@@ -38,11 +38,14 @@ export function PortalUpdates() {
         const oldest = Date.now() - OLD_AFTER_DAYS * 24 * 60 * 60_000;
         if (!cancelled) {
           setOld(
-            connections.flatMap(({ id, memberId, portalName, syncing, lastSync }) =>
-              !syncing && lastSync && Date.parse(lastSync.at) < oldest
+            connections.flatMap(({ id, memberId, portalName, syncing, lastSync, signInEnded }) => {
+              if (signInEnded) {
+                return [{ id, memberId, portalName }];
+              }
+              return !syncing && lastSync && Date.parse(lastSync.at) < oldest
                 ? [{ id, memberId, portalName, at: lastSync.at }]
-                : [],
-            ),
+                : [];
+            }),
           );
         }
       })
@@ -55,10 +58,10 @@ export function PortalUpdates() {
 
   const lines = old.flatMap(({ id, memberId, portalName, at }) => {
     const member = members.find((m) => m.id === memberId);
-    const date = new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
-    return member
-      ? [{ id, text: `${memberDisplayName(member)}, ${portalName}: last updated ${date}` }]
-      : [];
+    const news = at
+      ? `last updated ${new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
+      : 'sign in again to get new records';
+    return member ? [{ id, text: `${memberDisplayName(member)}, ${portalName}: ${news}` }] : [];
   });
   if (lines.length === 0) {
     return null;

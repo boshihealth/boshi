@@ -31,6 +31,10 @@ export interface Connection {
   refreshToken?: string;
   /** Gets new access tokens without a new sign-in. Missing when the portal didn't allow it. */
   key?: PortalKey;
+  /** The portal stopped accepting the key, so someone has to sign in again. */
+  signInEnded?: true;
+  /** An admin turned nightly updates off. */
+  nightly?: false;
   connectedAt: string;
   /**
    * When an admin first chose to bring this person's records in. From then on they come in after

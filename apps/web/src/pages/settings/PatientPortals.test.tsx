@@ -10,6 +10,7 @@ import {
   loadConnections,
   openPortal,
   searchPortals,
+  setNightlyUpdates,
   startConnection,
   type ConnectionList,
   type PortalConnection,
@@ -24,6 +25,7 @@ vi.mock('../../portals/connector-api.ts', () => ({
   startConnection: vi.fn(),
   bringInRecords: vi.fn(),
   disconnectPortal: vi.fn(),
+  setNightlyUpdates: vi.fn(),
   openPortal: vi.fn(),
 }));
 
@@ -60,6 +62,7 @@ async function show(
     portalName: 'Epic test portal',
     sandbox: true,
     staysSignedIn: false,
+    nightly: true,
     patientName: 'Pat Example',
     connectedAt: '2026-01-01T00:00:00Z',
     signInEndsAt: '2026-01-01T01:00:00Z',
@@ -224,6 +227,34 @@ describe('PatientPortals', () => {
     expect(await screen.findByRole('button', { name: /^Update now for .*Jane/ })).toBeDefined();
     expect(screen.getByText(/^Stays signed in/)).toBeDefined();
     expect(screen.queryByRole('button', { name: /^Sign in again/ })).toBeNull();
+  });
+
+  it('turns nightly updates off, where the portal stays signed in', async () => {
+    const { connection } = await show({ ...empty }, '/settings', {
+      approved: true,
+      staysSignedIn: true,
+    });
+    const toggle = await screen.findByRole('switch', { name: /^Update every night for .*Jane/ });
+    expect(screen.getByText(/New records come in every night/)).toBeDefined();
+    vi.mocked(loadConnections).mockResolvedValue({
+      ...empty,
+      connections: [{ ...connection, nightly: false }],
+    });
+    await userEvent.click(toggle);
+    expect(await screen.findByText(/Choose Update now to get new records/)).toBeDefined();
+    expect(vi.mocked(setNightlyUpdates).mock.calls[0]?.slice(1)).toEqual(['c1', false]);
+  });
+
+  it('asks for a new sign-in when the portal ended one that lasted', async () => {
+    await show({ ...empty }, '/settings', {
+      approved: true,
+      signInEnded: true,
+      syncFailed: true,
+      signInEndsAt: '2999-01-01T00:00:00Z',
+    });
+    expect(await screen.findByText(/The portal sign-in has ended/)).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Sign in again for .*Jane/ })).toBeDefined();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it('signs the same member in again when the sign-in has ended', async () => {

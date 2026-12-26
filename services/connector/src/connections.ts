@@ -4,6 +4,7 @@ import { epic } from './epic.ts';
 import type { HealthSystemMatch, HealthSystems } from './health-systems.ts';
 import { HouseholdLogins } from './household-login.ts';
 import { MedplumError, type Medplum } from './medplum.ts';
+import { lastDue, NIGHTLY_RETRY_MS, NIGHTLY_TRIES } from './nightly.ts';
 import { PortalReader } from './portal-reader.ts';
 import {
   authorizeUrl,
@@ -47,6 +48,10 @@ export interface ConnectionSummary {
   signInEndsAt: string;
   /** Boshi can go on reading for as long as the person allowed on the portal's page. */
   staysSignedIn: boolean;
+  /** It did stay signed in, but the portal ended that: someone has to sign in again. */
+  signInEnded?: true;
+  /** Updates by itself every night, for as long as it stays signed in. */
+  nightly: boolean;
   /** Records come in by themselves after each sign-in to the portal. */
   approved: boolean;
   /** Records are being brought in right now. */
@@ -132,6 +137,9 @@ export class Connections {
   private readonly turns = new Map<string, Promise<void>>();
   /** Portals where asking to stay signed in spoiled the sign-in: the next one goes without. */
   private readonly withoutKey = new Set<string>();
+  /** How often each connection was tried by itself since it was last due. Kept in memory only. */
+  private readonly nights = new Map<string, { due: number; tries: number; nextAt: number }>();
+  private lookingForDue = false;
 
   constructor(options: ConnectionsOptions) {
     this.options = options;
@@ -274,6 +282,7 @@ export class Connections {
     }
     this.syncs.get(id)?.stop.abort();
     this.syncs.delete(id);
+    this.nights.delete(id);
     await store.update((data) => {
       data.connections.filter(mine).forEach((c) => {
         rememberKind(data, c);
@@ -320,6 +329,97 @@ export class Connections {
       }
     });
     this.beginSync(store, this.logins, id);
+  }
+
+  /** Turns nightly updates on or off for one connection. */
+  async setNightly(token: string, id: string, on: boolean): Promise<void> {
+    const householdId = await this.authorize(token);
+    const { store } = this.options;
+    const mine = (c: Connection) => c.id === id && c.householdId === householdId;
+    if (!store?.read().connections.some(mine)) {
+      throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
+    }
+    await store.update((data) => {
+      const saved = data.connections.find(mine);
+      if (saved && on) {
+        delete saved.nightly;
+      } else if (saved) {
+        saved.nightly = false;
+      }
+    });
+  }
+
+  /**
+   * Starts one nightly update that is due, if nothing else is coming in. Called every minute, so
+   * the rest follow one by one. Never throws.
+   */
+  async updateDue(): Promise<void> {
+    if (this.lookingForDue) {
+      return;
+    }
+    this.lookingForDue = true;
+    try {
+      await this.startDue();
+    } catch (err) {
+      // Medplum not answering is no news: it may still be starting. The next look tries again.
+      if (!(err instanceof MedplumError)) {
+        this.options.log?.('nightly update: internal error');
+      }
+    } finally {
+      this.lookingForDue = false;
+    }
+  }
+
+  private async startDue(): Promise<void> {
+    const { store, medplum, log } = this.options;
+    const { logins } = this;
+    const busy = () => [...this.syncs.values()].some((s) => s.progress);
+    const next = store?.read().connections.find((c) => this.isDue(c));
+    if (!store || !logins || !next || busy()) {
+      return;
+    }
+    const { id, householdId, memberId } = next;
+    // Nobody is signed in at night, so this uses the connector's own limited login.
+    const login = await logins.signIn(householdId);
+    const allowed = !!login && !!(await medplum.readPatient(login, memberId));
+    // Things may have changed meanwhile: disconnected, switched off, or updating already.
+    const connection = store.read().connections.find((c) => c.id === id);
+    if (!connection || !this.isDue(connection) || busy()) {
+      return;
+    }
+    const due = lastDue(id, this.now());
+    const earlier = this.nights.get(id);
+    const tries = (earlier?.due === due ? earlier.tries : 0) + 1;
+    if (!allowed) {
+      // Trying again tonight won't help. An admin who chooses Update now makes a lost login again.
+      this.nights.set(id, { due, tries: NIGHTLY_TRIES, nextAt: 0 });
+      const reason = login
+        ? 'the family member wasn’t found'
+        : 'the connector login no longer works';
+      log?.(`nightly update: skipped, ${reason}`);
+      return;
+    }
+    this.nights.set(id, { due, tries, nextAt: this.now() + NIGHTLY_RETRY_MS });
+    log?.(`nightly update: try ${String(tries)} of ${String(NIGHTLY_TRIES)}`);
+    this.beginSync(store, logins, id);
+  }
+
+  private isDue(c: Connection): boolean {
+    if (!c.key || c.nightly === false || !isApproved(c) || !this.clientIdFor(c.fhirUrl)) {
+      return false;
+    }
+    const now = this.now();
+    const due = lastDue(c.id, now);
+    const night = this.nights.get(c.id);
+    const tried = night?.due === due ? night : undefined;
+    if (tried && (tried.tries >= NIGHTLY_TRIES || now < tried.nextAt)) {
+      return false;
+    }
+    if (!c.lastSync || Date.parse(c.lastSync.at) < due) {
+      return true;
+    }
+    // It has updated since. If that was by itself, get what the portal couldn't give then.
+    return !!tried && c.lastSync.problems.some((p) => p.reason === 'failed');
   }
 
   /** Starts an import on its own, unless one with this sign-in is already running. */
@@ -422,6 +522,7 @@ export class Connections {
           const saved = data.connections.find((c) => c.id === id);
           if (saved?.key?.clientId === key.clientId) {
             delete saved.key;
+            saved.signInEnded = true;
           }
         });
       }
@@ -554,6 +655,7 @@ export class Connections {
         ...(name ? { portalPatientName: name } : {}),
         ...tokenFields(tokens, requestedAt),
         ...(staying ? { key: staying.key } : {}),
+        ...(earlier?.nightly === false ? { nightly: false as const } : {}),
         connectedAt: new Date(this.now()).toISOString(),
         ...(approvedAt ? { approvedAt } : {}),
         ...(samePerson?.lastSync ? { lastSync: samePerson.lastSync } : {}),
@@ -668,6 +770,8 @@ function summarize(c: Connection, sync: SyncState | undefined): ConnectionSummar
     connectedAt: c.connectedAt,
     signInEndsAt: c.accessTokenExpiresAt,
     staysSignedIn: !!c.key,
+    ...(c.signInEnded ? { signInEnded: true } : {}),
+    nightly: c.nightly !== false,
     approved: isApproved(c),
     ...(sync?.progress ? { syncing: sync.progress } : {}),
     ...(c.lastSync ? { lastSync: c.lastSync } : {}),

@@ -95,6 +95,15 @@ async function handle(
     await connections.sync(bearerToken(req), syncId);
     return { route: '/connections/:id/sync', status: 202, body: { ok: true } };
   }
+  const nightlyId = /^\/connections\/([A-Za-z0-9-]{1,64})\/nightly$/.exec(path)?.[1];
+  if (req.method === 'POST' && nightlyId) {
+    const { on } = ((await readJsonBody(req)) ?? {}) as { on?: unknown };
+    if (typeof on !== 'boolean') {
+      throw new ConnectorError(400, 'bad_request', 'Say whether to turn it on or off.');
+    }
+    await connections.setNightly(bearerToken(req), nightlyId, on);
+    return { route: '/connections/:id/nightly', status: 200, body: { ok: true } };
+  }
   if (req.method === 'GET' && path === '/callback') {
     const result = await connections.finish(url.searchParams, readCookie(req));
     return {
