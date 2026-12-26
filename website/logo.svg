@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path d="M31 14C22 15 14 11 11 3C20 1 29 5 31 14Z" fill="#4D6449" />
+  <g transform="translate(5 11) scale(.84)">
+    <path d="M29.5 6.3C17 22 17 48 28.4 60.8C14 59 3 48.6 3 33C3 15 15 2.8 29.5 6.3Z" fill="#7F2334" />
+    <path d="M33.6 8C21 23 21 47 32.3 61C48 61 61 50 61 33C61 15 48.5 2 33.6 8Z" fill="#C9586A" />
+    <path d="M34.5 25H48M34.5 33H50M34.5 41H42.5" stroke="#fff" stroke-width="3.8" stroke-linecap="round" />
+  </g>
+</svg>

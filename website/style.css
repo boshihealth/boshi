@@ -50,6 +50,11 @@ header .name {
   text-decoration: none;
 }
 
+header .name img {
+  margin-right: 0.5rem;
+  vertical-align: middle;
+}
+
 h1,
 h2 {
   font-family: Georgia, serif;

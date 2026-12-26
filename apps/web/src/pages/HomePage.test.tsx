@@ -12,8 +12,14 @@ import { MembersProvider } from '../members/MembersContext.tsx';
 import { renderWithProviders } from '../test-utils.tsx';
 import { HomePage } from './HomePage.tsx';
 
-async function setup() {
-  const medplum = new MockClient();
+const ann: Patient = {
+  resourceType: 'Patient',
+  id: 'ann',
+  name: [{ given: ['Ann'], family: 'Doe' }],
+};
+
+async function setup(options?: ConstructorParameters<typeof MockClient>[0]) {
+  const medplum = new MockClient(options ?? { profile: ann });
   const jane = await medplum.createResource<Patient>({
     resourceType: 'Patient',
     name: [{ given: ['Jane'], family: 'Doe' }],
@@ -62,10 +68,10 @@ describe('HomePage', () => {
 
   it('greets the signed-in person and shows what is coming up across the family', async () => {
     await setup();
-    // MockClient signs in as the practitioner Alice Smith.
     expect(
-      screen.getByRole('heading', { name: /^Good (morning|afternoon|evening), Alice$/ }),
+      screen.getByRole('heading', { name: /^Good (morning|afternoon|evening), Ann$/ }),
     ).toBeDefined();
+    expect(screen.queryByText('Which family member are you?')).toBeNull();
     expect(screen.getByText(/1 appointment and 1 reminder this week/)).toBeDefined();
     expect(screen.getByText('Tomorrow')).toBeDefined();
     expect(screen.getByText('Jane Doe · Dr. Elena Lin')).toBeDefined();
@@ -75,6 +81,23 @@ describe('HomePage', () => {
     expect(jane.getAttribute('href')).toMatch(/^\/members\/.+\/summary$/);
     expect(screen.getByRole('button', { name: /Add a family member/ })).toBeDefined();
     expect(screen.getByRole('button', { name: /Log weight/ })).toBeDefined();
+  });
+
+  it('asks who the person is instead of using the name Medplum gave their login', async () => {
+    await setup({
+      profile: {
+        resourceType: 'Practitioner',
+        id: 'admin',
+        name: [{ given: ['Medplum'], family: 'Admin' }],
+      },
+    });
+    expect(
+      screen.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ }),
+    ).toBeDefined();
+    expect(screen.getByText('Which family member are you?')).toBeDefined();
+    expect(screen.getByRole('link', { name: /Choose yourself/ }).getAttribute('href')).toBe(
+      '/settings',
+    );
   });
 
   it('ticks a reminder off', async () => {

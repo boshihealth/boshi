@@ -1,4 +1,15 @@
-import { Alert, Button, Card, Grid, Group, Loader, SimpleGrid, Stack, Text } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Card,
+  Grid,
+  Group,
+  Loader,
+  SimpleGrid,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import type { Appointment, Task } from '@medplum/fhirtypes';
 import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
@@ -29,6 +40,7 @@ import {
 import { LogMeasurementModal } from '../logs/LogMeasurementModal.tsx';
 import type { MeasurementType } from '../logs/measurements.ts';
 import { memberTabPath, useMembers } from '../members/MembersContext.tsx';
+import { needsThisIsMe } from '../people/people.ts';
 import { MemberFields } from './MemberFields.tsx';
 import { cardButtonStyle } from '../home/styles.ts';
 
@@ -55,7 +67,9 @@ export function HomePage() {
     setEditing(undefined);
   };
 
-  const firstName = profile?.name?.[0]?.given?.[0];
+  // A login that isn't linked to a family member yet only has the name Medplum gave it.
+  const unlinked = needsThisIsMe(medplum);
+  const firstName = unlinked ? undefined : profile?.name?.[0]?.given?.[0];
   const household = medplum.getProject()?.name;
 
   return (
@@ -67,6 +81,14 @@ export function HomePage() {
       />
       {(error ?? membersError) && <Alert color="red">{error ?? membersError}</Alert>}
 
+      {unlinked && (
+        <Alert title="Which family member are you?">
+          <Text size="sm">Your login isn’t linked to anyone in the family yet.</Text>
+          <Anchor component={Link} to="/settings" size="sm">
+            Choose yourself in Settings, under People
+          </Anchor>
+        </Alert>
+      )}
       <PortalUpdates />
       <QuickLog
         onLog={(type) => {

@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Center,
+  Group,
   Paper,
   PasswordInput,
   Stack,
@@ -18,6 +19,7 @@ import {
   type Credentials,
   type SignInResult,
 } from '../auth.ts';
+import { Logo } from '../components/Logo.tsx';
 import { HouseholdChoice } from '../households/HouseholdChoice.tsx';
 
 interface SignInPageProps {
@@ -101,7 +103,10 @@ export function SignInPage({ onFirstRun }: SignInPageProps) {
           <form onSubmit={(e) => void handleSubmit(e)}>
             <Stack>
               <div>
-                <Title order={2}>Boshi Health</Title>
+                <Group gap="sm" wrap="nowrap">
+                  <Logo size={44} />
+                  <Title order={2}>Boshi Health</Title>
+                </Group>
                 <Text c="dimmed">Your family's health, in one place.</Text>
               </div>
               {error && <Alert color="red">{error}</Alert>}

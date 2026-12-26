@@ -10,7 +10,6 @@ import {
   NavLink,
   Stack,
   Text,
-  ThemeIcon,
   UnstyledButton,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
@@ -24,7 +23,6 @@ import {
   IconFolder,
   IconHome,
   IconLogout,
-  IconPlant2,
   IconSettings,
   IconStethoscope,
   IconUsers,
@@ -33,6 +31,7 @@ import {
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { useKeepFresh } from './components/keep-fresh.ts';
+import { Logo } from './components/Logo.tsx';
 import { UpdatedNotice } from './components/UpdatedNotice.tsx';
 import { knownHouseholds } from './households/households.ts';
 import { SwitchHouseholdModal } from './households/SwitchHouseholdModal.tsx';
@@ -127,9 +126,7 @@ function Brand() {
   return (
     <Anchor component={Link} to="/" underline="never" aria-label="Boshi Health, Home">
       <Group gap="sm" wrap="nowrap">
-        <ThemeIcon size={40} radius="xl" color="plum.7">
-          <IconPlant2 size={22} />
-        </ThemeIcon>
+        <Logo size={44} />
         <Text ff="heading" fw={600} fz="xl" c="plum.9" lh={1.1}>
           Boshi Health
         </Text>
