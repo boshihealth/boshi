@@ -69,7 +69,8 @@ There are two versions, from 2021 and 2018. Answer both, because hospitals use d
 - **Where data is stored:** on the user's device (2021), as the closest choice to your own server; on servers in the country where yours is (2018)
 - **How long:** indefinitely
 - **Who else has access:** people and groups users authorize. Household admins see everyone's records, so don't choose "No one".
-- **Whether users are told of each access:** they authorize it generally and are not notified
+- **Whether users approve each person or group (2021):** yes, for each entity, if an admin sets each person's access in Boshi and every adult agrees to who can see their records, admins included. Ask them before you connect their portal: Boshi doesn't ask them itself.
+- **Whether users are told of each access:** no (2021); they authorize it generally and are not notified (2018)
 - **A complete copy of their data:** yes, with Boshi's export
 - **Deleting data:** only some. Records from a portal can be hidden, but not deleted, in Boshi.
 - **Kept after an account is closed:** yes. Removing someone's access leaves their records.
