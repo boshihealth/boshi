@@ -1,8 +1,8 @@
 # deploy
 
-Docker Compose for self-hosting Boshi Health: Medplum's published images (pinned version), Postgres, Valkey (a Redis-compatible cache), and, as they are built, Boshi's own services.
+Docker Compose for self-hosting Boshi Health: Medplum's published images (pinned version), Postgres, Valkey (a Redis-compatible cache), and Boshi's own services.
 
-> **Status:** early. Today this runs the Medplum backbone, Boshi's family web app, its accounts service, and a first version of the connector service, which can sign in to Epic's test portal and bring in records (Epic's made-up test patients only so far).
+> **Status:** early. This runs the Medplum backbone, Boshi's family web app, and its accounts, connector and backup services. Patient portals have been tried only with Epic's test portal and its made-up patients.
 
 ## Quick start
 
@@ -50,7 +50,7 @@ Boshi is meant for your home network or a VPN. Don't open it to the internet.
 
 3. In `deploy/.env`, set `BOSHI_WEB_ORIGIN` to that address, with no `/` at the end. Leave `BOSHI_BIND_ADDRESS` at `127.0.0.1`, so the only way in is through Tailscale.
 4. `cd deploy && docker compose up -d --build`, then open the new address and sign in again.
-5. If you use patient portals, add `<BOSHI_WEB_ORIGIN>/api/connector/callback` to the redirect addresses of your app at <https://fhir.epic.com>.
+5. If you use patient portals, add `<BOSHI_WEB_ORIGIN>/api/connector/callback` to the redirect addresses of your [app at Epic](EPIC.md).
 
 To turn it off, run `sudo tailscale serve --https=443 off` (or your port) and set `BOSHI_WEB_ORIGIN` back. Never use `tailscale funnel` for Boshi: it opens the address to the whole internet.
 
@@ -103,7 +103,7 @@ There are two kinds of portal, each with its own client ID from Epic:
 
 To turn it on:
 
-1. Register an app at <https://fhir.epic.com> with the redirect address `<BOSHI_WEB_ORIGIN>/api/connector/callback` (`http://localhost:8105/api/connector/callback` by default). Leave **Is this app a confidential client?** unticked, tick **Can Register Dynamic Clients**, and choose **JWT Bearer Grant Type**. Do this before marking the app ready for production: most settings can't be changed after that. Epic can take from half an hour to a day to pass changes on.
+1. Register an app with Epic. [EPIC.md](EPIC.md) goes through it step by step. Epic can take from half an hour to a day to pass changes on.
 2. Run `bash deploy/scripts/add-connector-settings.sh` and paste the app's **Non-Production Client ID** and, if you want real portals, its **Production Client ID**. It also makes the encryption key.
 3. `cd deploy && docker compose up -d --build`
 

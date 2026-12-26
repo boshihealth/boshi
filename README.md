@@ -1,23 +1,54 @@
+<img src="website/logo.svg" alt="" width="72" height="72">
+
 # Boshi Health
 
-An open-source, FHIR-first family health record, built on Medplum.
+An open-source, FHIR-first family health record that you host yourself, built on Medplum.
 
-One household, every member as a patient. Records are pulled from patient portals, typed in where portals fall short (dental, therapy, paper records), and summarised from wearables. Everything is stored as FHIR R4, so a family can always take its record elsewhere.
+One household, every member as a patient. Bring records in from patient portals, type in what portals leave out (dental, therapy, paper records), and keep it all on your own server. Everything is stored as FHIR R4, the standard format for health records, so a family can always take its record elsewhere.
 
-> **Status:** early design. Nothing here runs yet.
+> **Status:** early, but it runs. Expect rough edges, and keep the original of anything important. Boshi is for a home network or VPN, not the open internet. It isn't medical advice.
+
+## What works
+
+- **Household:** guided setup, invite links, and a separate login for each person
+- **Records:** conditions, medications, allergies, visits and more, typed in or imported
+- **Labs & Logs:** lab results, and measurements you add yourself, such as weight
+- **Documents:** upload, view and print
+- **Care team:** the family's doctors, dentists and other providers
+- **Patient portals:** sign in to Epic's test portal, bring records in, and update them every night
+- **Your own copy:** import and export as FHIR files, and encrypted backup and restore
+
+## What doesn't yet
+
+- **Real patient portals:** built, but not tried with a real hospital. Only portals that use Epic's MyChart are supported.
+- **Easy updates:** there are no releases yet, and no update command
+- **Not started:** offline use, the mobile app, and summaries from wearables
+
+## Try it
+
+You need a computer with Docker (Compose v2) and about 2 GB of free memory.
+
+1. [Quick start](deploy/README.md#quick-start): run Boshi and open it in a browser
+2. [HTTPS](deploy/README.md#https): use it safely from your family's devices
+3. [Back up](deploy/README.md#back-up): do this before you rely on it
+4. [Register with Epic](deploy/EPIC.md): only if you want patient portals
 
 ## Repository layout
 
 ```
 apps/
   web/          family web app (React, @medplum/react)
-  mobile/       one app for iOS and Android (React Native / Expo)
+  mobile/       one app for iOS and Android (not started)
 services/
+  accounts/     invite links, password resets, linked profiles
+  backup/       encrypted backups from the web app
   connector/    patient-portal sync (SMART on FHIR, Epic first)
-  bots/         Medplum bots (Questionnaires → FHIR, daily wearable summaries)
+  bots/         Medplum bots, such as wearable summaries (not started)
 packages/
-  fhir-model/   shared FHIR types, profiles, value sets
-deploy/         docker compose for self-hosters
+  fhir-model/   Boshi's FHIR codes, addresses and helpers
+  forms/        entry forms, and turning their answers into FHIR
+  phr/          import and export as FHIR files
+deploy/         Docker Compose, setup guides, backup and restore scripts
 website/        public home, privacy and terms pages
 ```
 
@@ -32,7 +63,11 @@ npm ci            # install dependencies
 npm run check     # format check, lint, typecheck and tests (what CI runs)
 ```
 
-The monorepo uses npm workspaces and Turborepo. To run Boshi itself, see [deploy/README.md](deploy/README.md).
+The monorepo uses npm workspaces and Turborepo.
+
+## Contributing
+
+Problem reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Never include real health information, and report security problems by email to support@boshihealth.com, not in an issue.
 
 ## Usage data
 
