@@ -10,9 +10,12 @@ export interface Config {
    * from this, never from the request's Host header.
    */
   webOrigin: string;
-  /** Boshi's client ID at Epic (not a secret). Missing until the installer registers the app. */
+  /**
+   * Boshi's client IDs at Epic (not secrets), for the test portal and for real ones. Missing until
+   * the installer registers the app, and until that app is ready for production.
+   */
+  epicTestClientId: string | undefined;
   epicClientId: string | undefined;
-  epicFhirUrl: string;
   /** Encrypts the portal tokens on disk. Missing until the installer runs the settings script. */
   key: Buffer | undefined;
   dataDir: string;
@@ -42,13 +45,6 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     'BOSHI_CONNECTOR_MEDPLUM_URL',
     required('BOSHI_CONNECTOR_MEDPLUM_URL'),
   ).href;
-  const epicFhirUrl = parseUrl(
-    'BOSHI_EPIC_FHIR_URL',
-    optional('BOSHI_EPIC_FHIR_URL') ?? EPIC_SANDBOX_FHIR_URL,
-  );
-  if (epicFhirUrl.protocol !== 'https:') {
-    throw new ConfigError('BOSHI_EPIC_FHIR_URL must start with https://.');
-  }
   const key = optional('BOSHI_CONNECTOR_KEY');
   if (key && !/^[0-9a-f]{64}$/i.test(key)) {
     throw new ConfigError(
@@ -59,8 +55,8 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     medplumUrl: medplumUrl.endsWith('/') ? medplumUrl : `${medplumUrl}/`,
     webOrigin: parseUrl('BOSHI_CONNECTOR_WEB_ORIGIN', required('BOSHI_CONNECTOR_WEB_ORIGIN'))
       .origin,
-    epicClientId: optional('BOSHI_EPIC_CLIENT_ID'),
-    epicFhirUrl: epicFhirUrl.href.replace(/\/+$/, ''),
+    epicTestClientId: optional('BOSHI_EPIC_CLIENT_ID'),
+    epicClientId: optional('BOSHI_EPIC_PRODUCTION_CLIENT_ID'),
     key: key ? Buffer.from(key, 'hex') : undefined,
     dataDir: required('BOSHI_CONNECTOR_DATA_DIR'),
     host: optional('BOSHI_CONNECTOR_HOST') ?? '127.0.0.1',

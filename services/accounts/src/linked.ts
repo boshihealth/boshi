@@ -166,6 +166,26 @@ export async function myHouseholds(
   };
 }
 
+/**
+ * Whether this person runs the server: the installer's login is also in Medplum's own admin
+ * project. Household admins aren't, so this guards what touches every household, like backups.
+ */
+export async function runsServer(ctx: Context, self: Self): Promise<boolean> {
+  const memberships = await ctx.api.search<ProjectMembership>('ProjectMembership', {
+    user: self.userRef,
+    _count: '100',
+  });
+  for (const { active, user, project } of memberships) {
+    const id = project.reference?.slice('Project/'.length);
+    if (active !== false && user.reference === self.userRef && id) {
+      if ((await ctx.api.read<Project>('Project', id))?.superAdmin === true) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The details kept the same on every one of a person's member records. */
 const SHARED_DETAILS = ['name', 'birthDate', 'gender'] as const;
 

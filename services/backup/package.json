@@ -1,0 +1,13 @@
+{
+  "name": "@boshi/backup",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Boshi backup service: makes an encrypted backup of everything, for whoever runs the server to download.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

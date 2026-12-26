@@ -3,6 +3,7 @@ import type {
   Bundle,
   DocumentReference,
   Encounter,
+  MedicationRequest,
   Observation,
   Patient,
   Practitioner,
@@ -273,6 +274,31 @@ describe('writing an import', () => {
       status: 'amended',
       meta: { tag: [HIDDEN_TAG] },
     });
+  });
+
+  it('sees no change when only the time adherence was noted differs', () => {
+    const pills = (dateAsserted: string, code = 'unknown'): MedicationRequest => ({
+      resourceType: 'MedicationRequest',
+      id: 'pills',
+      extension: [
+        {
+          url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-medication-adherence',
+          extension: [
+            { url: 'medicationAdherence', valueCodeableConcept: { coding: [{ code }] } },
+            { url: 'dateAsserted', valueDateTime: dateAsserted },
+          ],
+        },
+      ],
+      status: 'active',
+      intent: 'order',
+      medicationCodeableConcept: { text: 'Made-up pills' },
+      subject: { reference: 'Patient/jane' },
+    });
+    const existing = saved(plan(jane, pills('2026-12-26T05:00:00Z')), 'MedicationRequest/pills');
+    const action = (next: MedicationRequest) =>
+      run(plan(jane, next), existing).actions['MedicationRequest/pills'];
+    expect(action(pills('2026-12-27T05:00:00Z'))).toBe('unchanged');
+    expect(action(pills('2026-12-27T05:00:00Z', 'not-taking'))).toBe('update');
   });
 
   it('never brings back a record the family removed', () => {

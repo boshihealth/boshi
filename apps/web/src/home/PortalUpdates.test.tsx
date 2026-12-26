@@ -25,6 +25,8 @@ async function show({ admin = true, days = 31 } = {}) {
     portalName: 'Epic test portal',
     connectedAt: '2026-01-01T00:00:00Z',
     signInEndsAt: '2026-01-01T01:00:00Z',
+    sandbox: true,
+    staysSignedIn: false,
     approved: true,
     lastSync: {
       at: new Date(Date.now() - days * DAY).toISOString(),
@@ -38,7 +40,8 @@ async function show({ admin = true, days = 31 } = {}) {
   };
   vi.mocked(loadConnections).mockResolvedValue({
     ready: true,
-    sandbox: true,
+    testPortal: true,
+    realPortals: false,
     connections: [connection],
   });
   renderWithProviders(

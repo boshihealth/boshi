@@ -14,8 +14,6 @@ const kinds = (result: SyncResult, ...reasons: SyncResult['problems'][number]['r
 interface ConnectionCardProps {
   connection: PortalConnection;
   memberName: string;
-  /** Epic's test portal: the records are made up. */
-  sandbox: boolean;
   /** Whether the portal's sign-in still works. */
   signedIn: boolean;
   busy: boolean;
@@ -29,7 +27,6 @@ interface ConnectionCardProps {
 export function ConnectionCard({
   connection: c,
   memberName,
-  sandbox,
   signedIn,
   busy,
   disabled,
@@ -41,7 +38,7 @@ export function ConnectionCard({
   const close = () => {
     setAsking(undefined);
   };
-  const person = c.patientName ?? (sandbox ? 'the test patient' : 'this person');
+  const person = c.patientName ?? (c.sandbox ? 'the test patient' : 'this person');
   return (
     <Stack gap="xs">
       <div>
@@ -52,7 +49,9 @@ export function ConnectionCard({
         </Text>
         <Text size="sm" c="dimmed">
           {c.approved
-            ? 'Updates each time you sign in to the portal.'
+            ? c.staysSignedIn
+              ? 'Stays signed in. Choose Update now to get new records.'
+              : 'Updates each time you sign in to the portal.'
             : signedIn
               ? `Is ${person} the right person? If so, bring in the records.`
               : 'No records yet. Sign in again to bring them in.'}
@@ -77,7 +76,7 @@ export function ConnectionCard({
             size="xs"
             loading={busy}
             disabled={disabled}
-            aria-label={`Sign in again for ${memberName}`}
+            aria-label={`Sign in again for ${memberName}, ${c.portalName}`}
             onClick={onSignIn}
           >
             Sign in again
@@ -88,7 +87,7 @@ export function ConnectionCard({
             size="xs"
             loading={busy}
             disabled={disabled}
-            aria-label={`${c.approved ? 'Update now' : 'Bring in records'} for ${memberName}`}
+            aria-label={`${c.approved ? 'Update now' : 'Bring in records'} for ${memberName}, ${c.portalName}`}
             onClick={() => {
               if (c.approved) {
                 onBringIn();
@@ -104,7 +103,7 @@ export function ConnectionCard({
           variant="default"
           size="xs"
           disabled={disabled}
-          aria-label={`Disconnect ${memberName}`}
+          aria-label={`Disconnect ${memberName} from ${c.portalName}`}
           onClick={() => {
             setAsking('disconnect');
           }}
@@ -114,7 +113,7 @@ export function ConnectionCard({
       </Group>
       {asking === 'disconnect' && (
         <ConfirmRemoveModal
-          title={`Disconnect ${memberName}?`}
+          title={`Disconnect ${memberName} from ${c.portalName}?`}
           confirmLabel="Disconnect"
           onClose={close}
           onConfirm={() => {
@@ -132,12 +131,16 @@ export function ConnectionCard({
       >
         <Stack>
           <Text>
-            {sandbox
+            {c.sandbox
               ? `This adds ${person}’s made-up records to ${memberName}. Only do this for a made-up family member.`
               : `This adds ${person}’s records from ${c.portalName} to ${memberName}.`}
           </Text>
           <Text>Records from a portal can’t be removed later, only hidden.</Text>
-          <Text>After this, new records come in each time you sign in to the portal.</Text>
+          <Text>
+            {c.staysSignedIn
+              ? 'After this, choose Update now whenever you want new records.'
+              : 'After this, new records come in each time you sign in to the portal.'}
+          </Text>
           <Group justify="flex-end">
             <Button variant="default" onClick={close}>
               Cancel

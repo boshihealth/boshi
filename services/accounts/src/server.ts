@@ -9,7 +9,7 @@ import {
   resetPassword,
   type Context,
 } from './accounts.ts';
-import { authorizeSelf, myHouseholds, syncMyDetails } from './linked.ts';
+import { authorizeSelf, myHouseholds, runsServer, syncMyDetails } from './linked.ts';
 import { MedplumError } from './medplum.ts';
 import { RateLimiter } from './rate-limit.ts';
 
@@ -46,6 +46,17 @@ interface Route {
  * themselves only (see authorizeSelf); the rest are for household admins (see authorizeCaller).
  */
 const routes: Route[] = [
+  {
+    // For the backup service, which asks with the person's own token.
+    method: 'GET',
+    pattern: /^\/me\/server$/,
+    name: 'GET /me/server',
+    write: false,
+    handler: async (ctx, req) => {
+      const self = await authorizeSelf(ctx.api, bearerToken(req));
+      return { status: 200, body: { runsServer: await runsServer(ctx, self) } };
+    },
+  },
   {
     method: 'POST',
     pattern: /^\/me\/households$/,

@@ -9,6 +9,7 @@ import {
   disconnectPortal,
   loadConnections,
   openPortal,
+  searchPortals,
   startConnection,
   type ConnectionList,
   type PortalConnection,
@@ -17,6 +18,8 @@ import { renderWithProviders } from '../../test-utils.tsx';
 import { PatientPortals } from './PatientPortals.tsx';
 
 vi.mock('../../portals/connector-api.ts', () => ({
+  TEST_PORTAL_ID: 'test',
+  searchPortals: vi.fn(),
   loadConnections: vi.fn(),
   startConnection: vi.fn(),
   bringInRecords: vi.fn(),
@@ -24,7 +27,21 @@ vi.mock('../../portals/connector-api.ts', () => ({
   openPortal: vi.fn(),
 }));
 
-const empty: ConnectionList = { ready: true, sandbox: true, connections: [] };
+const empty: ConnectionList = {
+  ready: true,
+  testPortal: true,
+  realPortals: false,
+  connections: [],
+};
+
+/** Opens the Connect window and chooses Jane. */
+async function connectJane() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Connect a portal' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Connect a portal' });
+  await userEvent.click(within(dialog).getByRole('textbox', { name: 'Family member' }));
+  await userEvent.click(await screen.findByRole('option', { name: /Jane/, hidden: true }));
+  return within(dialog);
+}
 
 async function show(
   list: ConnectionList,
@@ -41,6 +58,8 @@ async function show(
     id: 'c1',
     memberId: jane.id,
     portalName: 'Epic test portal',
+    sandbox: true,
+    staysSignedIn: false,
     patientName: 'Pat Example',
     connectedAt: '2026-01-01T00:00:00Z',
     signInEndsAt: '2026-01-01T01:00:00Z',
@@ -66,19 +85,71 @@ describe('PatientPortals', () => {
   it('sends the chosen member to the portal', async () => {
     vi.mocked(startConnection).mockResolvedValue('https://portal.test/authorize');
     const { jane } = await show(empty);
-    await userEvent.click(await screen.findByRole('button', { name: 'Connect a test portal' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect a test portal' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect a portal' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a portal' });
     const go = within(dialog).getByRole('button', { name: 'Go to sign-in' });
     await userEvent.click(go);
     expect(within(dialog).getByText('Choose a family member.')).toBeDefined();
+    expect(within(dialog).getByText('Choose a hospital or clinic.')).toBeDefined();
 
     await userEvent.click(within(dialog).getByRole('textbox', { name: 'Family member' }));
     await userEvent.click(await screen.findByRole('option', { name: /Jane/, hidden: true }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Epic’s test portal/ }));
+    expect(within(dialog).getByText(/not a real one/)).toBeDefined();
     await userEvent.click(go);
     await waitFor(() => {
       expect(openPortal).toHaveBeenCalledWith('https://portal.test/authorize');
     });
-    expect(vi.mocked(startConnection).mock.calls[0]?.[1]).toBe(jane.id);
+    expect(vi.mocked(startConnection).mock.calls[0]?.[1]).toEqual({
+      memberId: jane.id,
+      portalId: 'test',
+    });
+  });
+
+  it('finds a hospital by name or city, and sends the member to its portal', async () => {
+    vi.mocked(startConnection).mockResolvedValue('https://portal.test/authorize');
+    vi.mocked(searchPortals).mockResolvedValue([
+      { id: 'general', name: 'General Health', states: ['WA', 'OR'], match: 'Springfield' },
+    ]);
+    const { jane } = await show({ ...empty, testPortal: false, realPortals: true });
+    const dialog = await connectJane();
+    expect(dialog.queryByRole('button', { name: /test portal/ })).toBeNull();
+    await userEvent.type(dialog.getByRole('searchbox', { name: 'Hospital or clinic' }), 'spring');
+    await userEvent.click(await dialog.findByRole('button', { name: /^General Health/ }));
+    // One question once typing stops, not one for each letter.
+    expect(vi.mocked(searchPortals).mock.calls.map((call) => call[1])).toEqual(['spring']);
+    expect(dialog.getByText('Springfield · WA, OR')).toBeDefined();
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Go to sign-in' }));
+    await waitFor(() => {
+      expect(openPortal).toHaveBeenCalled();
+    });
+    expect(vi.mocked(startConnection).mock.calls[0]?.[1]).toEqual({
+      memberId: jane.id,
+      portalId: 'general',
+    });
+  });
+
+  it('says when nothing is found, and when real portals aren’t set up', async () => {
+    vi.mocked(searchPortals).mockResolvedValue([]);
+    await show(empty);
+    const dialog = await connectJane();
+    const search = dialog.getByRole('searchbox', { name: 'Hospital or clinic' });
+    await userEvent.type(search, 'zzz');
+    expect(await dialog.findByText(/Nothing found for “zzz”/)).toBeDefined();
+
+    vi.mocked(searchPortals).mockResolvedValue([
+      { id: 'general', name: 'General Health', states: ['WA'] },
+    ]);
+    await userEvent.clear(search);
+    await userEvent.type(search, 'general');
+    await userEvent.click(await dialog.findByRole('button', { name: /^General Health/ }));
+    expect(dialog.getByText(/aren’t set up on this server yet/)).toBeDefined();
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Go to sign-in' }).disabled).toBe(
+      true,
+    );
+    await userEvent.click(dialog.getByRole('button', { name: 'Change hospital or clinic' }));
+    expect(dialog.getByRole('searchbox', { name: 'Hospital or clinic' })).toBeDefined();
   });
 
   it('shows how the sign-in went and who was chosen, and disconnects', async () => {
@@ -141,27 +212,30 @@ describe('PatientPortals', () => {
     expect(screen.getByText(/Try again later for: documents/)).toBeDefined();
   }, 15_000);
 
-  it('doesn’t offer to connect someone who already is', async () => {
-    // MockClient has sample patients, so there are others to choose.
+  it('lets someone connect a second portal', async () => {
     await show({ ...empty });
     await screen.findByText(/signed in as Pat Example/);
-    await userEvent.click(screen.getByRole('button', { name: 'Connect a test portal' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect a test portal' });
-    await userEvent.click(within(dialog).getByRole('textbox', { name: 'Family member' }));
-    expect((await screen.findAllByRole('option', { hidden: true })).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('option', { name: /Jane/, hidden: true })).toBeNull();
+    const dialog = await connectJane();
+    expect(dialog.getByRole('searchbox', { name: 'Hospital or clinic' })).toBeDefined();
+  });
+
+  it('offers to update long after signing in when the portal stays signed in', async () => {
+    await show({ ...empty }, '/settings', { approved: true, staysSignedIn: true });
+    expect(await screen.findByRole('button', { name: /^Update now for .*Jane/ })).toBeDefined();
+    expect(screen.getByText(/^Stays signed in/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: /^Sign in again/ })).toBeNull();
   });
 
   it('signs the same member in again when the sign-in has ended', async () => {
     vi.mocked(startConnection).mockResolvedValue('https://portal.test/authorize');
-    const { jane } = await show({ ...empty }, '/settings', { approved: true });
+    await show({ ...empty }, '/settings', { approved: true });
     expect(await screen.findByText(/Updates each time you sign in/)).toBeDefined();
     expect(screen.queryByRole('button', { name: /^(Bring in records|Update now)/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /^Sign in again for .*Jane/ }));
     await waitFor(() => {
       expect(openPortal).toHaveBeenCalledWith('https://portal.test/authorize');
     });
-    expect(vi.mocked(startConnection).mock.calls[0]?.[1]).toBe(jane.id);
+    expect(vi.mocked(startConnection).mock.calls[0]?.[1]).toEqual({ connectionId: 'c1' });
   });
 
   it('updates without asking once records were brought in before', async () => {

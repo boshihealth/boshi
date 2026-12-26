@@ -2,3 +2,6 @@ Boshi Health
 Copyright 2026 Franklin Shen
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+services/backup/src/words.ts holds the English word list of BIP 39, Copyright (c) 2013 Marek
+Palatinus, Pavol Rusnak, Aaron Voisine and Sean Bowe, under the MIT License (in that file).

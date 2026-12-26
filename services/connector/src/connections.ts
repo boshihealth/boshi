@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { EPIC_SANDBOX_FHIR_URL } from './config.ts';
 import { epic } from './epic.ts';
+import type { HealthSystemMatch, HealthSystems } from './health-systems.ts';
 import { HouseholdLogins } from './household-login.ts';
 import { MedplumError, type Medplum } from './medplum.ts';
 import { PortalReader } from './portal-reader.ts';
@@ -12,8 +13,13 @@ import {
   PortalError,
   randomToken,
   readPortalPatient,
+  registerKey,
+  renewTokens,
+  type Endpoints,
+  type PortalKey,
+  type PortalTokens,
 } from './smart.ts';
-import type { Connection, Store } from './store.ts';
+import type { Connection, RecordKind, Store, StoreData } from './store.ts';
 import { syncRecords, type SyncProgress, type SyncResult } from './sync.ts';
 
 /** A refusal with a message that can be shown to the person as it is. */
@@ -32,11 +38,15 @@ export interface ConnectionSummary {
   id: string;
   memberId: string;
   portalName: string;
+  /** Epic's test portal: the records are made up. */
+  sandbox: boolean;
   /** The person's name in the portal, so a parent can see the right one was chosen. */
   patientName?: string;
   connectedAt: string;
-  /** When the portal will ask for a new sign-in. */
+  /** When the portal will ask for a new sign-in, unless it stays signed in. */
   signInEndsAt: string;
+  /** Boshi can go on reading for as long as the person allowed on the portal's page. */
+  staysSignedIn: boolean;
   /** Records come in by themselves after each sign-in to the portal. */
   approved: boolean;
   /** Records are being brought in right now. */
@@ -49,10 +59,18 @@ export interface ConnectionSummary {
 export interface ConnectionList {
   /** False until the installer has registered with Epic and added the settings. */
   ready: boolean;
-  /** Only made-up patients: real family members' records can't come from here. */
-  sandbox: boolean;
+  /** Epic's test portal can be connected. Only made-up patients. */
+  testPortal: boolean;
+  /** Real health systems can be connected. */
+  realPortals: boolean;
   connections: ConnectionSummary[];
 }
+
+/** Whose portal to connect: a new one for a member, or an earlier connection again. */
+export type PortalChoice = { memberId: string; portalId: string } | { connectionId: string };
+
+/** The `portalId` of Epic's test portal; any other is a health system's ID. */
+export const TEST_PORTAL_ID = 'test';
 
 /** How a portal sign-in ended; the web app shows a message for each. */
 export type CallbackResult =
@@ -61,8 +79,10 @@ export type CallbackResult =
 export interface ConnectionsOptions {
   medplum: Medplum;
   webOrigin: string;
-  epicFhirUrl: string;
+  /** Boshi's client ID for Epic's test portal, and the one for real portals. */
+  epicTestClientId: string | undefined;
   epicClientId: string | undefined;
+  healthSystems: HealthSystems;
   /** Missing when there is no key to encrypt with. */
   store: Store | undefined;
   fetch?: typeof fetch;
@@ -82,6 +102,8 @@ interface SyncState {
 interface PendingSignIn {
   householdId: string;
   memberId: string;
+  fhirUrl: string;
+  portalName?: string;
   verifier: string;
   /** Hash of the cookie given to the browser that started it. */
   browserHash: Buffer;
@@ -90,6 +112,8 @@ interface PendingSignIn {
 
 export const SIGN_IN_MINUTES = 10;
 const MAX_PENDING = 500;
+/** Reading everything can take many minutes, so an import doesn't start on a token about to end. */
+const RENEW_WITH_LESS_THAN_MS = 30 * 60_000;
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
@@ -106,6 +130,8 @@ export class Connections {
    * at once could both add the same record.
    */
   private readonly turns = new Map<string, Promise<void>>();
+  /** Portals where asking to stay signed in spoiled the sign-in: the next one goes without. */
+  private readonly withoutKey = new Set<string>();
 
   constructor(options: ConnectionsOptions) {
     this.options = options;
@@ -116,30 +142,42 @@ export class Connections {
 
   async list(token: string): Promise<ConnectionList> {
     const householdId = await this.authorize(token);
-    const { store, epicClientId, epicFhirUrl } = this.options;
+    const { store, epicTestClientId, epicClientId } = this.options;
     return {
-      ready: !!store && !!epicClientId,
-      sandbox: epicFhirUrl === EPIC_SANDBOX_FHIR_URL,
+      ready: !!store && !!(epicTestClientId ?? epicClientId),
+      testPortal: !!store && !!epicTestClientId,
+      realPortals: !!store && !!epicClientId,
       connections: (store?.read().connections ?? [])
         .filter((c) => c.householdId === householdId)
         .map((c) => summarize(c, this.syncs.get(c.id))),
     };
   }
 
+  /** Finds health systems by name, hospital or city. */
+  async searchPortals(token: string, typed: string): Promise<HealthSystemMatch[]> {
+    await this.authorize(token);
+    return this.options.healthSystems.search(typed);
+  }
+
   /**
    * Starts connecting a member. Returns the portal's sign-in address, and a value for a cookie
    * that ties the sign-in to this browser.
    */
-  async start(token: string, memberId: string): Promise<{ url: string; browser: string }> {
+  async start(token: string, choice: PortalChoice): Promise<{ url: string; browser: string }> {
     const householdId = await this.authorize(token);
-    const { epicClientId, epicFhirUrl, medplum } = this.options;
-    if (!this.logins || !epicClientId) {
+    const { medplum, store } = this.options;
+    const { memberId, fhirUrl, portalName } = this.chosen(householdId, choice);
+    const clientId = this.clientIdFor(fhirUrl);
+    if (!store || !this.logins || !clientId) {
       throw new ConnectorError(
         503,
         'not_set_up',
-        'Patient portals aren’t set up on this Boshi server yet.',
+        fhirUrl === EPIC_SANDBOX_FHIR_URL
+          ? 'Epic’s test portal isn’t set up on this Boshi server.'
+          : 'Real patient portals aren’t set up on this Boshi server yet.',
       );
     }
+    refuseMixing(store.read(), memberId, fhirUrl);
     // Checked with the admin's own rights: the member must be in the household they run.
     if (!(await medplum.readPatient(token, memberId))) {
       throw new ConnectorError(404, 'no_member', 'That family member wasn’t found.');
@@ -148,7 +186,7 @@ export class Connections {
     if (!(await medplum.readPatient(limited, memberId))) {
       throw new Error('The connector login cannot see the member.');
     }
-    const endpoints = await this.portal(() => discover(epicFhirUrl, this.fetchFn));
+    const endpoints = await this.portal(() => discover(fhirUrl, clientId, this.fetchFn));
 
     this.dropExpired();
     if (this.pending.size >= MAX_PENDING) {
@@ -164,6 +202,8 @@ export class Connections {
     this.pending.set(state, {
       householdId,
       memberId,
+      fhirUrl,
+      ...(portalName ? { portalName } : {}),
       verifier,
       browserHash: sha256(browser),
       expiresAt: this.now() + SIGN_IN_MINUTES * 60_000,
@@ -171,13 +211,46 @@ export class Connections {
     return {
       browser,
       url: authorizeUrl(endpoints, {
-        clientId: epicClientId,
+        clientId,
         redirectUri: this.redirectUri,
-        fhirUrl: epicFhirUrl,
+        fhirUrl,
         state,
         verifier,
       }),
     };
+  }
+
+  /**
+   * The member and portal to sign in to. The address only ever comes from Boshi's own list or an
+   * earlier connection, never from the request.
+   */
+  private chosen(
+    householdId: string,
+    choice: PortalChoice,
+  ): Pick<Connection, 'memberId' | 'fhirUrl' | 'portalName'> {
+    if ('connectionId' in choice) {
+      const earlier = this.options.store
+        ?.read()
+        .connections.find((c) => c.id === choice.connectionId && c.householdId === householdId);
+      if (!earlier) {
+        throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
+      }
+      return earlier;
+    }
+    const { memberId, portalId } = choice;
+    if (portalId === TEST_PORTAL_ID) {
+      return { memberId, fhirUrl: EPIC_SANDBOX_FHIR_URL };
+    }
+    const system = this.options.healthSystems.get(portalId);
+    if (!system) {
+      throw new ConnectorError(404, 'no_portal', 'That hospital or clinic wasn’t found.');
+    }
+    return { memberId, fhirUrl: system.url, portalName: system.name };
+  }
+
+  private clientIdFor(fhirUrl: string): string | undefined {
+    const { epicTestClientId, epicClientId } = this.options;
+    return fhirUrl === EPIC_SANDBOX_FHIR_URL ? epicTestClientId : epicClientId;
   }
 
   /** The person is back from the portal. Never throws: the result decides what they see. */
@@ -202,6 +275,9 @@ export class Connections {
     this.syncs.get(id)?.stop.abort();
     this.syncs.delete(id);
     await store.update((data) => {
+      data.connections.filter(mine).forEach((c) => {
+        rememberKind(data, c);
+      });
       data.connections = data.connections.filter((c) => !mine(c));
     });
   }
@@ -222,7 +298,8 @@ export class Connections {
     if (this.syncs.get(id)?.progress) {
       return;
     }
-    if (Date.parse(connection.accessTokenExpiresAt) <= this.now()) {
+    refuseMixing(store.read(), connection.memberId, connection.fhirUrl);
+    if (!connection.key && Date.parse(connection.accessTokenExpiresAt) <= this.now()) {
       throw new ConnectorError(
         409,
         'sign_in_again',
@@ -239,6 +316,7 @@ export class Connections {
       // Only for the person this admin saw: another sign-in may have come in between.
       if (saved?.portalPatientId === connection.portalPatientId) {
         saved.approvedAt ??= new Date(this.now()).toISOString();
+        rememberKind(data, saved);
       }
     });
     this.beginSync(store, this.logins, id);
@@ -274,18 +352,20 @@ export class Connections {
     const { wait, log } = this.options;
     try {
       signal.throwIfAborted();
+      const accessToken = await this.freshToken(store, connection);
+      signal.throwIfAborted();
       const result = await syncRecords({
         plugin: epic,
         portal: new PortalReader({
           fhirUrl,
-          accessToken: connection.accessToken,
+          accessToken,
           fetch: this.fetchFn,
           signal,
           ...(wait ? { wait } : {}),
         }),
         session: logins.session(connection.householdId),
         fhirUrl,
-        portalName: portalName(fhirUrl),
+        portalName: nameOf(connection),
         portalPatientId: connection.portalPatientId,
         memberId: connection.memberId,
         signal,
@@ -316,10 +396,74 @@ export class Connections {
       delete state.progress;
       if (!signal.aborted) {
         // Only messages this service wrote: anything else could quote a record.
-        log?.(
-          `records in: stopped, ${err instanceof MedplumError ? err.message : 'internal error'}`,
-        );
+        const known = err instanceof MedplumError || err instanceof PortalError;
+        log?.(`records in: stopped, ${known ? err.message : 'internal error'}`);
       }
+    }
+  }
+
+  /** The connection's access token, or a new one if it is about to end and Boshi has a key. */
+  private async freshToken(store: Store, connection: Connection): Promise<string> {
+    const { id, key, fhirUrl, portalPatientId } = connection;
+    const left = Date.parse(connection.accessTokenExpiresAt) - this.now();
+    const clientId = this.clientIdFor(fhirUrl);
+    if (!key || !clientId || left > RENEW_WITH_LESS_THAN_MS) {
+      return connection.accessToken;
+    }
+    const endpoints = await discover(fhirUrl, clientId, this.fetchFn);
+    const requestedAt = this.now();
+    let tokens: PortalTokens;
+    try {
+      tokens = await renewTokens(endpoints, key, portalPatientId, requestedAt, this.fetchFn);
+    } catch (err) {
+      if (err instanceof PortalError && err.refused) {
+        // The time the person allowed is over, or they took it back: ask for a new sign-in.
+        await store.update((data) => {
+          const saved = data.connections.find((c) => c.id === id);
+          if (saved?.key?.clientId === key.clientId) {
+            delete saved.key;
+          }
+        });
+      }
+      if (left > 0 && err instanceof PortalError) {
+        return connection.accessToken;
+      }
+      throw err;
+    }
+    await store.update((data) => {
+      const saved = data.connections.find((c) => c.id === id);
+      if (saved?.key?.clientId === key.clientId) {
+        Object.assign(saved, tokenFields(tokens, requestedAt));
+      }
+    });
+    this.options.log?.('portal sign-in renewed');
+    return tokens.accessToken;
+  }
+
+  /**
+   * Asks the portal to let Boshi stay signed in, with a key of its own. Not every portal allows
+   * it; then the sign-in lasts as long as its first token, about an hour.
+   */
+  private async staySignedIn(
+    endpoints: Endpoints,
+    clientId: string,
+    first: PortalTokens,
+  ): Promise<{ key: PortalKey; tokens: PortalTokens } | undefined> {
+    try {
+      const key = await registerKey(
+        endpoints,
+        { clientId, accessToken: first.accessToken },
+        this.fetchFn,
+      );
+      const tokens = await renewTokens(endpoints, key, first.patientId, this.now(), this.fetchFn);
+      this.options.log?.('portal: stays signed in');
+      return { key, tokens };
+    } catch (err) {
+      if (err instanceof PortalError) {
+        this.options.log?.(`portal: does not stay signed in, ${err.reason}`);
+        return undefined;
+      }
+      throw err;
     }
   }
 
@@ -348,26 +492,40 @@ export class Connections {
       return 'cancelled';
     }
     const code = params.get('code');
-    const { store, epicClientId, epicFhirUrl } = this.options;
-    if (!code || !store || !epicClientId) {
+    const { store } = this.options;
+    const { fhirUrl } = signIn;
+    const clientId = this.clientIdFor(fhirUrl);
+    if (!code || !store || !clientId) {
       const known = portalError && /^[a-z_]{1,40}$/.test(portalError) ? portalError : 'no code';
       throw new PortalError(`authorize: ${known}`);
     }
 
-    const endpoints = await discover(epicFhirUrl, this.fetchFn);
+    const endpoints = await discover(fhirUrl, clientId, this.fetchFn);
     const requestedAt = this.now();
-    const tokens = await exchangeCode(
+    const first = await exchangeCode(
       endpoints,
-      { clientId: epicClientId, redirectUri: this.redirectUri, code, verifier: signIn.verifier },
+      { clientId, redirectUri: this.redirectUri, code, verifier: signIn.verifier },
       this.fetchFn,
     );
-    const name = patientName(await readPortalPatient(epicFhirUrl, tokens, this.fetchFn));
+    const skipKey = this.withoutKey.delete(fhirUrl);
+    const staying = skipKey ? undefined : await this.staySignedIn(endpoints, clientId, first);
+    const tokens = staying?.tokens ?? first;
+    let name: string | undefined;
+    try {
+      name = patientName(await readPortalPatient(fhirUrl, tokens, this.fetchFn));
+    } catch (err) {
+      // The first token may be used up by asking. Signing in once more, without asking, works.
+      if (!staying && !skipKey) {
+        this.withoutKey.add(fhirUrl);
+      }
+      throw err;
+    }
 
     let result: CallbackResult = 'connected';
     let id = '';
     await store.update((data) => {
       const sameHousehold = data.connections.filter(
-        (c) => c.householdId === signIn.householdId && c.fhirUrl === epicFhirUrl,
+        (c) => c.householdId === signIn.householdId && c.fhirUrl === fhirUrl,
       );
       if (
         sameHousehold.some(
@@ -382,18 +540,20 @@ export class Connections {
       const samePerson = earlier?.portalPatientId === tokens.patientId ? earlier : undefined;
       const approvedAt = samePerson && (samePerson.approvedAt ?? samePerson.lastSync?.at);
       id = earlier?.id ?? randomUUID();
+      if (earlier) {
+        rememberKind(data, earlier);
+      }
       data.connections = data.connections.filter((c) => c !== earlier);
       data.connections.push({
         id,
         householdId: signIn.householdId,
         memberId: signIn.memberId,
-        fhirUrl: epicFhirUrl,
+        fhirUrl,
+        ...(signIn.portalName ? { portalName: signIn.portalName } : {}),
         portalPatientId: tokens.patientId,
         ...(name ? { portalPatientName: name } : {}),
-        ...(tokens.scope ? { scope: tokens.scope } : {}),
-        accessToken: tokens.accessToken,
-        accessTokenExpiresAt: new Date(requestedAt + tokens.expiresInSeconds * 1000).toISOString(),
-        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+        ...tokenFields(tokens, requestedAt),
+        ...(staying ? { key: staying.key } : {}),
         connectedAt: new Date(this.now()).toISOString(),
         ...(approvedAt ? { approvedAt } : {}),
         ...(samePerson?.lastSync ? { lastSync: samePerson.lastSync } : {}),
@@ -454,20 +614,60 @@ export class Connections {
   }
 }
 
-const portalName = (fhirUrl: string) =>
-  fhirUrl === EPIC_SANDBOX_FHIR_URL ? 'Epic test portal' : new URL(fhirUrl).hostname;
+const nameOf = ({ fhirUrl, portalName }: Connection) =>
+  fhirUrl === EPIC_SANDBOX_FHIR_URL
+    ? 'Epic test portal'
+    : (portalName ?? new URL(fhirUrl).hostname);
 
 /** Connections from before `approvedAt` was kept: records only ever came in when an admin chose it. */
 const isApproved = (c: Connection) => !!(c.approvedAt ?? c.lastSync);
+
+const kindOf = (fhirUrl: string): RecordKind =>
+  fhirUrl === EPIC_SANDBOX_FHIR_URL ? 'test' : 'real';
+
+/** Notes which kind of portal records a member has, once an admin has chosen to bring them in. */
+function rememberKind(data: StoreData, connection: Connection): void {
+  if (isApproved(connection)) {
+    data.recordKinds = {
+      [connection.memberId]: kindOf(connection.fhirUrl),
+      ...data.recordKinds,
+    };
+  }
+}
+
+/** Made-up records must never end up among someone's real ones, or the other way round. */
+function refuseMixing(data: Readonly<StoreData>, memberId: string, fhirUrl: string): void {
+  // Connections from before the kinds were kept say it themselves.
+  const approved = data.connections.find((c) => c.memberId === memberId && isApproved(c));
+  const kind = data.recordKinds?.[memberId] ?? (approved && kindOf(approved.fhirUrl));
+  if (kind && kind !== kindOf(fhirUrl)) {
+    throw new ConnectorError(
+      409,
+      'mixed_records',
+      kind === 'test'
+        ? 'This family member has made-up records from the test portal, so a real portal can’t be connected to them. Choose someone else, or add a new family member.'
+        : 'This family member has real records from a portal, so the test portal can’t be connected to them. Choose a made-up family member.',
+    );
+  }
+}
+
+const tokenFields = (tokens: PortalTokens, requestedAt: number) => ({
+  ...(tokens.scope ? { scope: tokens.scope } : {}),
+  accessToken: tokens.accessToken,
+  accessTokenExpiresAt: new Date(requestedAt + tokens.expiresInSeconds * 1000).toISOString(),
+  ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+});
 
 function summarize(c: Connection, sync: SyncState | undefined): ConnectionSummary {
   return {
     id: c.id,
     memberId: c.memberId,
-    portalName: portalName(c.fhirUrl),
+    portalName: nameOf(c),
+    sandbox: c.fhirUrl === EPIC_SANDBOX_FHIR_URL,
     ...(c.portalPatientName ? { patientName: c.portalPatientName } : {}),
     connectedAt: c.connectedAt,
     signInEndsAt: c.accessTokenExpiresAt,
+    staysSignedIn: !!c.key,
     approved: isApproved(c),
     ...(sync?.progress ? { syncing: sync.progress } : {}),
     ...(c.lastSync ? { lastSync: c.lastSync } : {}),

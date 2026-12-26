@@ -13,6 +13,7 @@ COPY packages/fhir-model/package.json packages/fhir-model/
 COPY packages/forms/package.json packages/forms/
 COPY packages/phr/package.json packages/phr/
 COPY services/accounts/package.json services/accounts/
+COPY services/backup/package.json services/backup/
 COPY services/connector/package.json services/connector/
 # The root is included for Vitest, whose config helper vite.config.ts uses. No install scripts run.
 RUN --mount=type=cache,target=/root/.npm \

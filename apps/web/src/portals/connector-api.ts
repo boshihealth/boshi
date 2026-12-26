@@ -14,11 +14,15 @@ export interface PortalConnection {
   /** The member's Patient id. */
   memberId: string;
   portalName: string;
+  /** Epic's test portal: the records are made up. */
+  sandbox: boolean;
   /** The person's name in the portal. */
   patientName?: string;
   connectedAt: string;
-  /** When the portal needs a new sign-in. ISO date-time. */
+  /** When the portal needs a new sign-in, unless it stays signed in. ISO date-time. */
   signInEndsAt: string;
+  /** Boshi can go on reading for as long as the person allowed on the portal's page. */
+  staysSignedIn: boolean;
   /** Records come in by themselves after each sign-in to the portal. */
   approved: boolean;
   /** Records are being brought in right now. */
@@ -48,22 +52,54 @@ export interface SyncResult {
 export interface ConnectionList {
   /** False until whoever runs the server has set up portals. */
   ready: boolean;
-  /** Epic's test portal, with made-up patients. */
-  sandbox: boolean;
+  /** Epic's test portal, with made-up patients, can be connected. */
+  testPortal: boolean;
+  /** Hospitals' and clinics' own portals can be connected. */
+  realPortals: boolean;
   connections: PortalConnection[];
 }
+
+/** A health system whose portal can be connected. */
+export interface Portal {
+  id: string;
+  name: string;
+  /** Two-letter codes of the states it is in. */
+  states: string[];
+  /** The hospital or city that matched the search, when the name didn't. */
+  match?: string;
+}
+
+/** What to sign in to: a portal for a member, or an earlier connection again. */
+export type PortalChoice = { memberId: string; portalId: string } | { connectionId: string };
+
+/** The `portalId` of Epic's test portal. */
+export const TEST_PORTAL_ID = 'test';
 
 export const loadConnections = (medplum: MedplumClient): Promise<ConnectionList> =>
   callBoshiService(medplum, CONNECTOR, 'GET', '/connections');
 
-/** Starts connecting a member; returns the portal's sign-in address. */
-export async function startConnection(medplum: MedplumClient, memberId: string): Promise<string> {
+/** Finds health systems by name, hospital or city. */
+export async function searchPortals(medplum: MedplumClient, text: string): Promise<Portal[]> {
+  const { portals } = await callBoshiService<{ portals: Portal[] }>(
+    medplum,
+    CONNECTOR,
+    'GET',
+    `/portals?search=${encodeURIComponent(text)}`,
+  );
+  return portals;
+}
+
+/** Starts a sign-in; returns the portal's sign-in address. */
+export async function startConnection(
+  medplum: MedplumClient,
+  choice: PortalChoice,
+): Promise<string> {
   const { url } = await callBoshiService<{ url: string }>(
     medplum,
     CONNECTOR,
     'POST',
     '/connections',
-    { memberId },
+    choice,
   );
   return url;
 }

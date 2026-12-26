@@ -5,7 +5,12 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import { ConnectorError, SIGN_IN_MINUTES, type Connections } from './connections.ts';
+import {
+  ConnectorError,
+  SIGN_IN_MINUTES,
+  type Connections,
+  type PortalChoice,
+} from './connections.ts';
 import { MedplumError } from './medplum.ts';
 
 export const BASE_PATH = '/api/connector';
@@ -13,7 +18,7 @@ const CALLBACK_PATH = `${BASE_PATH}/callback`;
 const COOKIE = 'boshi_portal_sign_in';
 const MAX_BODY_BYTES = 4 * 1024;
 /** Requests a minute, for the whole server: the web service passes every device's on. */
-const REQUESTS_PER_MINUTE = 120;
+const REQUESTS_PER_MINUTE = 300;
 
 export interface ServerOptions {
   connections: Connections;
@@ -62,12 +67,17 @@ async function handle(
   if (req.method === 'GET' && path === '/connections') {
     return { route: path, status: 200, body: await connections.list(bearerToken(req)) };
   }
+  if (req.method === 'GET' && path === '/portals') {
+    const typed = (url.searchParams.get('search') ?? '').slice(0, 100);
+    return {
+      route: path,
+      status: 200,
+      body: { portals: await connections.searchPortals(bearerToken(req), typed) },
+    };
+  }
   if (req.method === 'POST' && path === '/connections') {
-    const body = (await readJsonBody(req)) as { memberId?: unknown } | null;
-    if (typeof body?.memberId !== 'string' || !/^[A-Za-z0-9.-]{1,64}$/.test(body.memberId)) {
-      throw new ConnectorError(400, 'bad_request', 'Choose a family member.');
-    }
-    const { url: signInUrl, browser } = await connections.start(bearerToken(req), body.memberId);
+    const choice = portalChoice(await readJsonBody(req));
+    const { url: signInUrl, browser } = await connections.start(bearerToken(req), choice);
     return {
       route: path,
       status: 200,
@@ -101,6 +111,28 @@ async function handle(
     status: 404,
     body: { error: 'not_found', message: 'Not found.' },
   };
+}
+
+function portalChoice(body: unknown): PortalChoice {
+  const given = (body ?? {}) as Record<string, unknown>;
+  const id = (name: string) => {
+    const value = given[name];
+    return typeof value === 'string' && /^[A-Za-z0-9.-]{1,64}$/.test(value) ? value : undefined;
+  };
+  const connectionId = id('connectionId');
+  if (connectionId) {
+    return { connectionId };
+  }
+  const memberId = id('memberId');
+  const portalId = id('portalId');
+  if (!memberId || !portalId) {
+    throw new ConnectorError(
+      400,
+      'bad_request',
+      memberId ? 'Choose a hospital or clinic.' : 'Choose a family member.',
+    );
+  }
+  return { memberId, portalId };
 }
 
 function errorReply(err: unknown): { status: number; body: unknown } {

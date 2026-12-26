@@ -4,6 +4,7 @@ import type {
   Bundle,
   BundleEntry,
   Coding,
+  Extension,
   Identifier,
   Provenance,
   Reference,
@@ -235,13 +236,25 @@ function fingerprint(resource: Resource): string {
   return stable({ ...copy, id: undefined, meta: { source, profile, tags } });
 }
 
-/** JSON with keys in a fixed order, ignoring when the source last changed the record. */
+/** Whether someone takes a medicine as prescribed, and when that was said. */
+const ADHERENCE_EXTENSION_URL =
+  'http://hl7.org/fhir/us/core/StructureDefinition/us-core-medication-adherence';
+
+/**
+ * JSON with keys in a fixed order, ignoring when the source last changed the record. Also ignores
+ * when medication adherence was noted: Epic puts the time of the request there, so the record would
+ * look changed every time.
+ */
 function stable(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) {
       return v;
     }
     const record = v as Record<string, unknown>;
+    if (record.url === ADHERENCE_EXTENSION_URL && Array.isArray(record.extension)) {
+      const parts = record.extension as Extension[];
+      return { url: record.url, extension: parts.filter((e) => e.url !== 'dateAsserted') };
+    }
     return record.url === SOURCE_UPDATED_EXTENSION_URL
       ? { url: record.url }
       : Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)));

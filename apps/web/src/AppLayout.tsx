@@ -33,6 +33,7 @@ import {
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { useKeepFresh } from './components/keep-fresh.ts';
+import { UpdatedNotice } from './components/UpdatedNotice.tsx';
 import { knownHouseholds } from './households/households.ts';
 import { SwitchHouseholdModal } from './households/SwitchHouseholdModal.tsx';
 import { memberDisplayName } from './household.ts';
@@ -107,6 +108,7 @@ function Shell() {
       </AppShell.Navbar>
       <AppShell.Main>
         <Container size={1200} p={0}>
+          <UpdatedNotice />
           <Outlet />
         </Container>
       </AppShell.Main>

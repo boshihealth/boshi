@@ -77,12 +77,26 @@ TEXT
     echo "No passphrase was set." >&2
     return 1
   fi
-  # Earlier backups hold their own copy of the earlier key, so it isn't needed here any more.
-  rm -rf "$key_dir"
-  mv "$new" "$key_dir"
+  # Says which locked half belongs to it. If this stops between the two moves below, the next backup
+  # asks for a passphrase again instead of being made with halves that don't fit.
+  echo "# locked.age $(sum_of "$new/locked.age")" >>"$new/public.txt"
+  # Earlier backups hold their own copy of the earlier key, so it isn't needed here any more. The
+  # folder itself stays: Boshi's backup service (Settings → Backup) has it open.
+  mkdir -p "$key_dir"
+  mv -f "$new/locked.age" "$key_dir/locked.age"
+  mv -f "$new/public.txt" "$key_dir/public.txt"
+  rmdir "$new"
   echo
 }
-if ((encrypt)) && { ((new_passphrase)) || [[ ! -s "$key_dir/public.txt" || ! -s "$key_dir/locked.age" ]]; }; then
+sum_of() { checksum "$1" | cut -d ' ' -f 1; }
+checksum() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+key_ready() {
+  [[ -s "$key_dir/public.txt" && -s "$key_dir/locked.age" ]] || return 1
+  local fits
+  fits="$(sed -n 's/^# locked.age //p' "$key_dir/public.txt")" # keys made earlier don't say
+  [[ -z "$fits" || "$fits" == "$(sum_of "$key_dir/locked.age")" ]]
+}
+if ((encrypt)) && { ((new_passphrase)) || ! key_ready; }; then
   make_key || exit 1
 fi
 
@@ -194,7 +208,6 @@ if [[ "$settings" == yes ]]; then open settings.env | cmp -s - .env; fi
   echo "medplum=$medplum"
 } >"$work/info.txt"
 
-checksum() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 (cd "$work" && checksum -- * >"$work.sums" && mv "$work.sums" SHA256SUMS)
 
 mv "$work" "$into/$name"

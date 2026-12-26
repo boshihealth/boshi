@@ -71,7 +71,7 @@ export function PortalUpdates() {
         </Text>
       ))}
       <Anchor component={Link} to="/settings" size="sm">
-        Sign in to update them in Settings
+        Update them in Settings
       </Anchor>
     </Alert>
   );

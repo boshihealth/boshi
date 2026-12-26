@@ -4,3 +4,4 @@ NOTICE
 .turbo
 coverage
 dist
+services/connector/src/health-systems.json

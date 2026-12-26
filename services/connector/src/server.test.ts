@@ -1,6 +1,6 @@
 import { AccessPolicyTags } from '@boshi/fhir-model';
 import type { AccessPolicy } from '@medplum/fhirtypes';
-import { randomBytes } from 'node:crypto';
+import { createPublicKey, randomBytes, verify, type webcrypto } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EPIC_SANDBOX_FHIR_URL } from './config.ts';
 import { Connections, type ConnectionList } from './connections.ts';
+import { HealthSystems } from './health-systems.ts';
 import { buildConnectorPolicy } from './household-login.ts';
 import { Medplum } from './medplum.ts';
 import { createConnectorServer } from './server.ts';
@@ -18,6 +19,7 @@ import { Store } from './store.ts';
 const WEB = 'http://localhost:8105';
 const MEDPLUM = 'http://medplum.test/';
 const PORTAL = 'https://portal.test/oauth2';
+const HOSPITAL = 'https://hospital.test/api/FHIR/R4';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -40,6 +42,12 @@ class FakeNetwork {
   tokenStatus = 200;
   refreshToken: string | undefined;
   portalDown = false;
+  /** Whether the portal lets apps register a key, and what asking does to the first token. */
+  register: 'yes' | 'no' | 'no, and the token is used up' = 'no';
+  /** The registered key, until the person takes their permission back. */
+  registered: webcrypto.JsonWebKey | undefined;
+  usedUp = false;
+  renewals = 0;
   /** Runs before each answer about records, e.g. to hold an import up. */
   onRecords: (() => Promise<void>) | undefined;
 
@@ -53,7 +61,7 @@ class FakeNetwork {
     }
     return url.href.startsWith(MEDPLUM)
       ? this.medplum(init?.method ?? 'GET', url, token, body)
-      : this.portal(url, token, new URLSearchParams(body));
+      : this.portal(url, token, body);
   };
 
   private medplum(method: string, url: URL, token: string, body: string): Response {
@@ -100,11 +108,63 @@ class FakeNetwork {
     return json({}, 404);
   }
 
-  private portal(url: URL, token: string, form: URLSearchParams): Response {
+  /** The portal's answers about its registered keys: adding one, and signing in with it. */
+  private keys(url: URL, token: string, body: string): Response | undefined {
+    if (url.href === `${PORTAL}/register`) {
+      this.usedUp = this.register !== 'no';
+      if (this.register !== 'yes' || token !== 'portal-access') {
+        return json({ error: 'unauthorized_client' }, 400);
+      }
+      const sent = JSON.parse(body) as {
+        software_id: string;
+        jwks: { keys: webcrypto.JsonWebKey[] };
+      };
+      expect(sent.software_id).toBe('boshi-at-epic');
+      this.registered = sent.jwks.keys[0];
+      // Only the public half may leave this server.
+      expect(this.registered).not.toHaveProperty('d');
+      return json({ client_id: 'key-1' }, 201);
+    }
+    const form = new URLSearchParams(body);
+    if (form.get('grant_type') !== 'urn:ietf:params:oauth:grant-type:jwt-bearer') {
+      return undefined;
+    }
+    const [head = '', claims = '', signature = ''] = (form.get('assertion') ?? '').split('.');
+    const signed =
+      this.registered &&
+      verify(
+        'sha384',
+        Buffer.from(`${head}.${claims}`),
+        createPublicKey({ key: this.registered, format: 'jwk' }),
+        Buffer.from(signature, 'base64url'),
+      );
+    if (!signed) {
+      return json({ error: 'invalid_grant' }, 400);
+    }
+    expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
+      iss: 'key-1',
+      sub: 'key-1',
+      aud: `${PORTAL}/token`,
+    });
+    this.renewals += 1;
+    return json({
+      access_token: `renewed-${String(this.renewals)}`,
+      expires_in: 3600,
+      patient: this.portalPatient,
+    });
+  }
+
+  private portal(url: URL, token: string, body: string): Response {
     if (this.portalDown) {
       throw new TypeError('fetch failed');
     }
-    if (url.href === `${EPIC_SANDBOX_FHIR_URL}/.well-known/smart-configuration`) {
+    const answer = this.keys(url, token, body);
+    if (answer) {
+      return answer;
+    }
+    const form = new URLSearchParams(body);
+    const fhirUrl = [EPIC_SANDBOX_FHIR_URL, HOSPITAL].find((u) => url.href.startsWith(`${u}/`));
+    if (fhirUrl && url.pathname.endsWith('/.well-known/smart-configuration')) {
       return json({
         authorization_endpoint: `${PORTAL}/authorize`,
         token_endpoint: `${PORTAL}/token`,
@@ -120,6 +180,7 @@ class FakeNetwork {
       ) {
         return json({ error: 'invalid_grant', error_description: 'secret detail' }, 400);
       }
+      this.usedUp = false;
       return json({
         access_token: 'portal-access',
         expires_in: 3600,
@@ -128,7 +189,8 @@ class FakeNetwork {
         refresh_token: this.refreshToken,
       });
     }
-    if (url.href.startsWith(`${EPIC_SANDBOX_FHIR_URL}/Patient/`) && token === 'portal-access') {
+    const valid = token.startsWith('renewed-') || (token === 'portal-access' && !this.usedUp);
+    if (fhirUrl && url.pathname.includes('/Patient/') && valid) {
       return json({
         resourceType: 'Patient',
         id: this.portalPatient,
@@ -168,13 +230,27 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function start(options: { clientId?: string; requestsPerMinute?: number } = {}) {
+const healthSystems = new HealthSystems([
+  {
+    id: 'general',
+    name: 'General Health',
+    url: HOSPITAL,
+    states: ['WA'],
+    hospitals: ['St. Example’s Hospital'],
+    cities: ['Springfield'],
+  },
+]);
+
+async function start(
+  options: { clientId?: string; realClientId?: string; requestsPerMinute?: number } = {},
+) {
   const log = (line: string) => lines.push(line);
   const connections = new Connections({
     medplum: new Medplum(MEDPLUM, network.fetch),
     webOrigin: WEB,
-    epicFhirUrl: EPIC_SANDBOX_FHIR_URL,
-    epicClientId: 'clientId' in options ? options.clientId : 'boshi-at-epic',
+    epicTestClientId: 'clientId' in options ? options.clientId : 'boshi-at-epic',
+    epicClientId: options.realClientId,
+    healthSystems,
     store,
     fetch: network.fetch,
     now: () => clock,
@@ -188,15 +264,15 @@ async function start(options: { clientId?: string; requestsPerMinute?: number } 
   const as = (token: string) => ({ authorization: `Bearer ${token}` });
   const list = async (token = 'ann') =>
     (await (await call('/connections', { headers: as(token) })).json()) as ConnectionList;
-  const connect = (memberId: string, token = 'ann') =>
+  const connect = (memberId: string, token = 'ann', portalId = 'test') =>
     call('/connections', {
       method: 'POST',
       headers: { ...as(token), 'content-type': 'application/json' },
-      body: JSON.stringify({ memberId }),
+      body: JSON.stringify({ memberId, portalId }),
     });
   /** Starts a sign-in as the web app does; returns the portal's address and the browser's cookie. */
-  const begin = async (memberId = 'jane', token = 'ann') => {
-    const response = await connect(memberId, token);
+  const begin = async (memberId = 'jane', token = 'ann', portalId = 'test') => {
+    const response = await connect(memberId, token, portalId);
     expect(response.status).toBe(200);
     const url = new URL(((await response.json()) as { url: string }).url);
     network.challenge = url.searchParams.get('code_challenge') ?? '';
@@ -241,15 +317,18 @@ describe('connecting a portal', () => {
     const text = await response.text();
     expect(JSON.parse(text)).toEqual({
       ready: true,
-      sandbox: true,
+      testPortal: true,
+      realPortals: false,
       connections: [
         {
           id: expect.any(String) as string,
           memberId: 'jane',
           portalName: 'Epic test portal',
+          sandbox: true,
           patientName: 'Pat Example',
           connectedAt: '2026-01-01T00:00:00.000Z',
           signInEndsAt: '2026-01-01T01:00:00.000Z',
+          staysSignedIn: false,
           approved: false,
         },
       ],
@@ -412,6 +491,130 @@ describe('bringing records in', () => {
     const response = await sync();
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: 'sign_in_again' });
+  });
+});
+
+describe('staying signed in', () => {
+  const signIn = async (app: Awaited<ReturnType<typeof start>>) => {
+    const { cookie, state } = await app.begin();
+    return app.back({ state, code: 'good-code' }, cookie);
+  };
+  const syncFirst = async (app: Awaited<ReturnType<typeof start>>) => {
+    const id = (await app.list()).connections[0]?.id ?? '';
+    return app.call(`/connections/${id}/sync`, { method: 'POST', headers: app.as('ann') });
+  };
+
+  it('registers a key, and brings records in later without a new sign-in', async () => {
+    network.register = 'yes';
+    const app = await start();
+    expect(await signIn(app)).toBe('connected');
+    const [connection] = (await app.list()).connections;
+    expect(connection).toMatchObject({ staysSignedIn: true });
+    expect(JSON.stringify(connection)).not.toMatch(/PRIVATE|renewed|key-1/);
+    expect(lines).toContain('portal: stays signed in');
+
+    clock += 5 * 60 * 60_000;
+    expect((await syncFirst(app)).status).toBe(202);
+    await expect
+      .poll(async () => (await app.list()).connections[0]?.lastSync?.at)
+      .toBe('2026-01-01T05:00:00.000Z');
+    expect(network.renewals).toBe(2);
+    expect((await app.list()).connections[0]?.signInEndsAt).toBe('2026-01-01T06:00:00.000Z');
+
+    // Taken back on the portal: this try stops, and from then on Boshi asks for a new sign-in.
+    network.registered = undefined;
+    clock += 5 * 60 * 60_000;
+    await syncFirst(app);
+    await expect
+      .poll(async () => (await app.list()).connections[0])
+      .toMatchObject({ staysSignedIn: false, syncFailed: true });
+    expect((await syncFirst(app)).status).toBe(409);
+    expect(lines.join('\n')).not.toMatch(/PRIVATE|renewed-|key-1/);
+  });
+
+  it('keeps the key when the portal only has a problem', async () => {
+    network.register = 'yes';
+    const app = await start();
+    await signIn(app);
+    clock += 5 * 60 * 60_000;
+    network.portalDown = true;
+    await syncFirst(app);
+    await expect
+      .poll(async () => (await app.list()).connections[0])
+      .toMatchObject({ staysSignedIn: true, syncFailed: true });
+  });
+
+  it('signs in for an hour when the portal won’t take a key', async () => {
+    const app = await start();
+    expect(await signIn(app)).toBe('connected');
+    expect((await app.list()).connections[0]).toMatchObject({ staysSignedIn: false });
+    expect(lines).toContain(
+      'portal: does not stay signed in, register: HTTP 400 unauthorized_client',
+    );
+  });
+
+  it('works the second time when asking used the first sign-in up', async () => {
+    network.register = 'no, and the token is used up';
+    const app = await start();
+    expect(await signIn(app)).toBe('failed');
+    expect(await signIn(app)).toBe('connected');
+  });
+});
+
+describe('real portals', () => {
+  it('finds a health system by hospital or city, for admins only', async () => {
+    const app = await start();
+    const search = (text: string, token = 'ann') =>
+      app.call(`/portals?search=${encodeURIComponent(text)}`, { headers: app.as(token) });
+    expect(await (await search('st examples')).json()).toEqual({
+      portals: [
+        { id: 'general', name: 'General Health', states: ['WA'], match: 'St. Example’s Hospital' },
+      ],
+    });
+    expect((await search('general', 'bob')).status).toBe(403);
+  });
+
+  it('can’t be connected until the real client ID is set, or if it isn’t in the list', async () => {
+    const app = await start();
+    expect((await app.connect('jane', 'ann', 'general')).status).toBe(503);
+    expect((await app.connect('jane', 'ann', 'unknown')).status).toBe(404);
+  });
+
+  it('signs in at the hospital’s own address with the real client ID, also the next time', async () => {
+    const app = await start({ realClientId: 'boshi-for-real' });
+    const { url, cookie, state } = await app.begin('jane', 'ann', 'general');
+    expect(url.searchParams.get('client_id')).toBe('boshi-for-real');
+    expect(url.searchParams.get('aud')).toBe(HOSPITAL);
+    expect(await app.back({ state, code: 'good-code' }, cookie)).toBe('connected');
+    const list = await app.list();
+    expect(list.realPortals).toBe(true);
+    expect(list.connections[0]).toMatchObject({ portalName: 'General Health', sandbox: false });
+
+    const again = (token: string) =>
+      app.call('/connections', {
+        method: 'POST',
+        headers: { ...app.as(token), 'content-type': 'application/json' },
+        body: JSON.stringify({ connectionId: list.connections[0]?.id }),
+      });
+    const { url: address } = (await (await again('ann')).json()) as { url: string };
+    expect(new URL(address).searchParams.get('aud')).toBe(HOSPITAL);
+    expect((await again('rae')).status).toBe(404);
+  });
+
+  it('never mixes made-up and real records in one person, even after disconnecting', async () => {
+    const app = await start({ realClientId: 'boshi-for-real' });
+    const { cookie, state } = await app.begin();
+    await app.back({ state, code: 'good-code' }, cookie);
+    const id = (await app.list()).connections[0]?.id ?? '';
+    // Nothing has come in yet, so a real portal is still fine.
+    expect((await app.connect('jane', 'ann', 'general')).status).toBe(200);
+
+    await app.call(`/connections/${id}/sync`, { method: 'POST', headers: app.as('ann') });
+    expect((await app.connect('jane', 'ann', 'general')).status).toBe(409);
+    await app.call(`/connections/${id}`, { method: 'DELETE', headers: app.as('ann') });
+    expect((await app.connect('jane', 'ann', 'general')).status).toBe(409);
+    expect((await app.connect('jane')).status).toBe(200);
+    expect((await app.connect('sam', 'ann', 'general')).status).toBe(200);
   });
 });
 

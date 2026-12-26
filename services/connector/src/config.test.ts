@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, EPIC_SANDBOX_FHIR_URL, readConfig } from './config.ts';
+import { ConfigError, readConfig } from './config.ts';
 
 const env = {
   BOSHI_CONNECTOR_MEDPLUM_URL: 'http://medplum-server:8103',
@@ -8,12 +8,19 @@ const env = {
 };
 
 describe('readConfig', () => {
-  it('starts without the Epic client ID and key, as Compose passes them (empty)', () => {
-    expect(readConfig({ ...env, BOSHI_CONNECTOR_KEY: '', BOSHI_EPIC_CLIENT_ID: '' })).toEqual({
+  it('starts without the Epic client IDs and key, as Compose passes them (empty)', () => {
+    expect(
+      readConfig({
+        ...env,
+        BOSHI_CONNECTOR_KEY: '',
+        BOSHI_EPIC_CLIENT_ID: '',
+        BOSHI_EPIC_PRODUCTION_CLIENT_ID: '',
+      }),
+    ).toEqual({
       medplumUrl: 'http://medplum-server:8103/',
       webOrigin: 'http://localhost:8105',
+      epicTestClientId: undefined,
       epicClientId: undefined,
-      epicFhirUrl: EPIC_SANDBOX_FHIR_URL,
       key: undefined,
       dataDir: '/data',
       host: '127.0.0.1',
@@ -21,12 +28,9 @@ describe('readConfig', () => {
     });
   });
 
-  it('refuses a weak key without repeating it, and an unencrypted portal address', () => {
+  it('refuses a weak key without repeating it', () => {
     const weak = () => readConfig({ ...env, BOSHI_CONNECTOR_KEY: 'hunter2' });
     expect(weak).toThrow(ConfigError);
     expect(weak).not.toThrow(/hunter2/);
-    expect(() => readConfig({ ...env, BOSHI_EPIC_FHIR_URL: 'http://portal.example/R4' })).toThrow(
-      ConfigError,
-    );
   });
 });

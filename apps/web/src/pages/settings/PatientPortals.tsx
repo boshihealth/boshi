@@ -12,10 +12,14 @@ import {
   loadConnections,
   openPortal,
   startConnection,
+  TEST_PORTAL_ID,
   type ConnectionList,
+  type Portal,
+  type PortalChoice,
   type PortalConnection,
 } from '../../portals/connector-api.ts';
 import { ConnectionCard } from './ConnectionCard.tsx';
+import { PortalPicker } from './PortalPicker.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 
 /** What the connector service says when the portal sends the person back (/settings?portal=…). */
@@ -54,7 +58,8 @@ export function PatientPortals() {
   const [list, setList] = useState<ConnectionList>();
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState<string>();
+  // `at`: the connection it is about, so it shows next to the button that was used.
+  const [error, setError] = useState<{ text: string; at?: string }>();
 
   useEffect(() => {
     if (params.has('portal')) {
@@ -78,7 +83,7 @@ export function PatientPortals() {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(errorText(err));
+          setError({ text: errorText(err) });
         }
       });
     return () => {
@@ -111,15 +116,15 @@ export function PatientPortals() {
   }, [medplum, syncing]);
 
   /** Goes to the portal's sign-in, for a new connection or an earlier one (`busyWith`). */
-  async function signIn(memberId: string, busyWith: string) {
+  async function signIn(choice: PortalChoice, busyWith: string) {
     setBusy(busyWith);
     setError(undefined);
     try {
       // Leaves Boshi; the button stays busy until the portal's page opens.
-      openPortal(await startConnection(medplum, memberId));
+      openPortal(await startConnection(medplum, choice));
     } catch (err) {
       setChoosing(false);
-      setError(errorText(err));
+      setError({ text: errorText(err), at: busyWith });
       setBusy(undefined);
     }
   }
@@ -132,7 +137,7 @@ export function PatientPortals() {
       await action(medplum, connection.id);
       setList(await loadConnections(medplum));
     } catch (err) {
-      setError(errorText(err));
+      setError({ text: errorText(err), at: connection.id });
     } finally {
       setBusy(undefined);
     }
@@ -142,9 +147,6 @@ export function PatientPortals() {
     const member = members.find((m) => m.id === id);
     return member ? memberDisplayName(member) : 'Someone no longer in this household';
   };
-
-  const connected = new Set(list?.connections.map((c) => c.memberId));
-  const notConnected = members.filter((m) => m.id && !connected.has(m.id));
 
   return (
     <SettingsSection
@@ -157,27 +159,22 @@ export function PatientPortals() {
           Not set up on this server yet. Whoever runs your Boshi server can turn it on.
         </Text>
       )}
-      {list?.ready && list.sandbox && (
-        <Alert color="yellow">
-          This is Epic’s test portal, with made-up patients. Connect a made-up family member, not a
-          real one.
-        </Alert>
-      )}
       {list?.connections.map((c) => (
-        <ConnectionCard
-          key={c.id}
-          connection={c}
-          memberName={memberName(c.memberId)}
-          sandbox={list.sandbox}
-          signedIn={Date.parse(c.signInEndsAt) > openedAt}
-          busy={busy === c.id}
-          disabled={!!busy}
-          onBringIn={() => void change(c, bringInRecords)}
-          onSignIn={() => void signIn(c.memberId, c.id)}
-          onDisconnect={() => void change(c, disconnectPortal)}
-        />
+        <Stack key={c.id} gap="xs">
+          <ConnectionCard
+            connection={c}
+            memberName={memberName(c.memberId)}
+            signedIn={c.staysSignedIn || Date.parse(c.signInEndsAt) > openedAt}
+            busy={busy === c.id}
+            disabled={!!busy}
+            onBringIn={() => void change(c, bringInRecords)}
+            onSignIn={() => void signIn({ connectionId: c.id }, c.id)}
+            onDisconnect={() => void change(c, disconnectPortal)}
+          />
+          {error?.at === c.id && <Alert color="red">{error.text}</Alert>}
+        </Stack>
       ))}
-      {list?.ready && notConnected.length > 0 && (
+      {list?.ready && members.length > 0 && (
         <Group>
           <Button
             variant="default"
@@ -186,44 +183,48 @@ export function PatientPortals() {
               setChoosing(true);
             }}
           >
-            {list.sandbox ? 'Connect a test portal' : 'Connect a portal'}
+            Connect a portal
           </Button>
         </Group>
       )}
-      {choosing && (
+      {choosing && list && (
         <ConnectModal
-          members={notConnected}
-          sandbox={list?.sandbox === true}
+          members={members}
+          list={list}
           busy={busy === 'connect'}
           onClose={() => {
             setChoosing(false);
           }}
-          onConnect={(memberId) => void signIn(memberId, 'connect')}
+          onConnect={(memberId, portalId) => void signIn({ memberId, portalId }, 'connect')}
         />
       )}
-      {error && <Alert color="red">{error}</Alert>}
+      {error && !list?.connections.some((c) => c.id === error.at) && (
+        <Alert color="red">{error.text}</Alert>
+      )}
     </SettingsSection>
   );
 }
 
 interface ConnectModalProps {
-  /** The members without a connection. */
   members: Patient[];
-  sandbox: boolean;
+  list: ConnectionList;
   busy: boolean;
   onClose: () => void;
-  onConnect: (memberId: string) => void;
+  onConnect: (memberId: string, portalId: string) => void;
 }
 
-/** Asks whose portal it is, and says what happens next. */
-function ConnectModal({ members, sandbox, busy, onClose, onConnect }: ConnectModalProps) {
+/** Asks whose portal it is and which one, and says what happens next. */
+function ConnectModal({ members, list, busy, onClose, onConnect }: ConnectModalProps) {
   const [who, setWho] = useState<string | null>(null);
+  const [portal, setPortal] = useState<Portal>();
   const [missing, setMissing] = useState(false);
+  const isTest = portal?.id === TEST_PORTAL_ID;
+  const notSetUp = !!portal && !isTest && !list.realPortals;
   return (
     <Modal
       opened
       onClose={onClose}
-      title={sandbox ? 'Connect a test portal' : 'Connect a portal'}
+      title="Connect a portal"
       closeOnClickOutside={!busy}
       closeOnEscape={!busy}
       withCloseButton={!busy}
@@ -239,19 +240,39 @@ function ConnectModal({ members, sandbox, busy, onClose, onConnect }: ConnectMod
           disabled={busy}
           data={members.map((m) => ({ value: m.id ?? '', label: memberDisplayName(m) }))}
         />
-        <Text size="sm" c="dimmed">
-          You’ll sign in on the portal’s own page, then come back here. Boshi never sees the
-          password. No records come in until you’ve checked it’s the right person.
-        </Text>
+        <PortalPicker
+          value={portal}
+          onChange={setPortal}
+          testPortal={list.testPortal}
+          error={missing && !portal ? 'Choose a hospital or clinic.' : undefined}
+          disabled={busy}
+        />
+        {isTest && (
+          <Alert color="yellow">
+            Its patients are made up. Connect a made-up family member, not a real one.
+          </Alert>
+        )}
+        {notSetUp ? (
+          <Alert color="yellow">
+            Real patient portals aren’t set up on this server yet. Whoever runs your Boshi server
+            can turn them on.
+          </Alert>
+        ) : (
+          <Text size="sm" c="dimmed">
+            You’ll sign in on the portal’s own page, then come back here. Boshi never sees the
+            password. No records come in until you’ve checked it’s the right person.
+          </Text>
+        )}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button
             loading={busy}
+            disabled={notSetUp}
             onClick={() => {
-              if (who) {
-                onConnect(who);
+              if (who && portal) {
+                onConnect(who, portal.id);
               } else {
                 setMissing(true);
               }

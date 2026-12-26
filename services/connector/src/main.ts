@@ -3,6 +3,7 @@
 // Settings come from the environment (see deploy/compose.yaml and deploy/README.md).
 import { ConfigError, readConfig } from './config.ts';
 import { Connections } from './connections.ts';
+import { HealthSystems } from './health-systems.ts';
 import { Medplum } from './medplum.ts';
 import { BASE_PATH, createConnectorServer } from './server.ts';
 import { Store, StoreError } from './store.ts';
@@ -27,14 +28,15 @@ try {
 const connections = new Connections({
   medplum: new Medplum(config.medplumUrl),
   webOrigin: config.webOrigin,
-  epicFhirUrl: config.epicFhirUrl,
+  epicTestClientId: config.epicTestClientId,
   epicClientId: config.epicClientId,
+  healthSystems: await HealthSystems.load(),
   store,
   log,
 });
 const server = createConnectorServer({ connections, webOrigin: config.webOrigin, log });
 
-const { host, port, key, epicClientId } = config;
+const { host, port, key, epicTestClientId, epicClientId } = config;
 server.listen(port, host, () => {
   log(
     `listening on ${host}:${String(port)}${BASE_PATH}; portals return to ${connections.redirectUri}`,
@@ -43,8 +45,8 @@ server.listen(port, host, () => {
   if (!key) {
     log('not set up: BOSHI_CONNECTOR_KEY is missing');
   }
-  if (!epicClientId) {
-    log('not set up: BOSHI_EPIC_CLIENT_ID is missing');
+  if (!epicTestClientId && !epicClientId) {
+    log('not set up: BOSHI_EPIC_CLIENT_ID and BOSHI_EPIC_PRODUCTION_CLIENT_ID are missing');
   }
 });
 

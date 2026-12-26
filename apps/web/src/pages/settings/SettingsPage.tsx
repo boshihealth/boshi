@@ -2,6 +2,7 @@ import { Stack, Text, Title } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { canChangeSettings } from '../../settings/household.ts';
 import { AboutServer } from './AboutServer.tsx';
+import { BackupSettings } from './BackupSettings.tsx';
 import { ExportImport } from './ExportImport.tsx';
 import { HouseholdSettings } from './HouseholdSettings.tsx';
 import { MyHouseholds } from './MyHouseholds.tsx';
@@ -29,6 +30,7 @@ export function SettingsPage() {
       </SettingsSection>
       {canEdit && <PatientPortals />}
       <ExportImport />
+      {canEdit && <BackupSettings />}
       <UsageDataSettings canEdit={canEdit} />
       <AboutServer />
     </Stack>

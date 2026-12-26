@@ -8,6 +8,7 @@ import { SettingsPage } from './SettingsPage.tsx';
 
 // People, patient portals, and export and import, are built and tested separately.
 vi.mock('./PeopleSettings.tsx', () => ({ PeopleSettings: () => <h3>People</h3> }));
+vi.mock('./BackupSettings.tsx', () => ({ BackupSettings: () => <h3>Backup</h3> }));
 vi.mock('./PatientPortals.tsx', () => ({ PatientPortals: () => <h3>Patient portals</h3> }));
 vi.mock('./ExportImport.tsx', () => ({ ExportImport: () => <h3>Export and import</h3> }));
 // MockClient has no capability statement to read the server version from.

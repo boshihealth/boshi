@@ -13,6 +13,7 @@
 !packages/phr/package.json
 !packages/phr/src
 !services/accounts/package.json
+!services/backup/package.json
 !services/connector/package.json
 apps/web/node_modules
 apps/web/dist

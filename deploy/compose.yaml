@@ -215,8 +215,9 @@ services:
 
   # Boshi's connector service (services/connector): signs in to patient portals (Epic MyChart). It
   # keeps portal tokens encrypted in its own volume, apart from the health records, and makes its
-  # own limited login in each household. It never gets the super-admin client. Without the two
-  # settings below it runs but says portals aren't set up (deploy/scripts/add-connector-settings.sh).
+  # own limited login in each household. It never gets the super-admin client. Without its
+  # key and a client ID it runs but says portals aren't set up
+  # (deploy/scripts/add-connector-settings.sh).
   connector:
     build:
       context: ..
@@ -237,8 +238,8 @@ services:
       BOSHI_CONNECTOR_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}
       BOSHI_CONNECTOR_KEY: ${BOSHI_CONNECTOR_KEY:-}
       BOSHI_EPIC_CLIENT_ID: ${BOSHI_EPIC_CLIENT_ID:-}
-      # Epic's sandbox (made-up patients) unless set.
-      BOSHI_EPIC_FHIR_URL: ${BOSHI_EPIC_FHIR_URL:-}
+      # The ID above is for Epic's test portal (made-up patients), this one for real portals.
+      BOSHI_EPIC_PRODUCTION_CLIENT_ID: ${BOSHI_EPIC_PRODUCTION_CLIENT_ID:-}
     volumes:
       - connector-data:/data
     read_only: true
@@ -257,13 +258,74 @@ services:
       retries: 3
       start_period: 10s
 
+  # Boshi's backup service (services/backup): makes an encrypted backup when the person who runs the
+  # server asks for one in Settings, and keeps it for an hour to be downloaded. It can read
+  # everything Boshi keeps, .env included, so it has no port on this computer (only `web` reaches
+  # it) and never writes anything unencrypted. All it can change is backup-key/, where it sets the
+  # backup passphrase; it doesn't keep or log the passphrase itself.
+  backup:
+    build:
+      context: ..
+      dockerfile: services/backup/Dockerfile
+      # Downloads use this computer's own connection: a build can't reach a name server that only
+      # has an IPv6 address, which is what some home routers give out.
+      network: host
+    image: boshi/backup:dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      accounts:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: medplum
+      PGDATABASE: medplum
+      PGPASSWORD: ${BOSHI_DB_PASSWORD}
+    volumes:
+      # This folder: .env, and which Medplum version this is.
+      - .:/deploy:ro
+      # Shared with deploy/scripts/backup.sh, so both use the same passphrase.
+      - ./backup-key:/backup-key
+      - binary-data:/data/files:ro
+      - connector-data:/data/connector:ro
+      # The backup being made: encrypted files only.
+      - backup-work:/work
+    tmpfs:
+      - /tmp
+      # Unused; the database image asks for a volume here.
+      - /var/lib/postgresql/data
+    read_only: true
+    # Root inside the container, but only with the rights to use files of any owner (all but the
+    # backup key and the work folder are read-only here) and to hand the key to this folder's owner.
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:8107/api/backup/health").then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Boshi's family web app (apps/web), incl. first-run setup: nginx serves the built app and
-  # forwards /api/accounts/ and /api/connector/ to those services and Medplum's API paths (/fhir/, /auth/, …)
+  # forwards /api/accounts/, /api/connector/ and /api/backup/ to those services and Medplum's API paths (/fhir/, /auth/, …)
   # to the Medplum server. Browsers only ever need this one address (BOSHI_WEB_ORIGIN).
   web:
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
+      network: host # see `backup`
     image: boshi/web:dev
     restart: unless-stopped
     depends_on:
@@ -291,3 +353,5 @@ volumes:
   binary-data:
   # Encrypted portal tokens. Useless without BOSHI_CONNECTOR_KEY, so back up .env as well.
   connector-data:
+  # A finished backup waits here for up to an hour to be downloaded. Nothing in it needs keeping.
+  backup-work:

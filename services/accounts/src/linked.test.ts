@@ -3,7 +3,7 @@ import type { Patient, ProjectMembership } from '@medplum/fhirtypes';
 import { describe, expect, it } from 'vitest';
 import { AccountsError, authorizeCaller, createInvite, type Context } from './accounts.ts';
 import { FakeMedplum } from './fake-medplum.ts';
-import { authorizeSelf, linkPerson, myHouseholds, syncMyDetails } from './linked.ts';
+import { authorizeSelf, linkPerson, myHouseholds, runsServer, syncMyDetails } from './linked.ts';
 
 /** Two households, Doe and Lee. Dan is a member of both (one login); Ann is Doe's admin. */
 function world() {
@@ -46,6 +46,23 @@ async function rejects(promise: Promise<unknown>, status: number) {
   expect(err).toBeInstanceOf(AccountsError);
   expect((err as AccountsError).status).toBe(status);
 }
+
+describe('runsServer', () => {
+  it('is true only for the installer’s login, not for every household admin', async () => {
+    const w = world();
+    const runs = async () => runsServer(w.ctx, await authorizeSelf(w.medplum, 'ann-token'));
+    expect(await runs()).toBe(false);
+    w.medplum.put({ resourceType: 'Project', id: 'admin', name: 'Super Admin', superAdmin: true });
+    // Someone else runs it.
+    w.medplum.addPerson({ household: 'admin', userId: 'dan', email: 'dan@example.com' });
+    expect(await runs()).toBe(false);
+    const former = { household: 'admin', userId: 'ann', email: 'ann@example.com' };
+    w.medplum.addPerson({ ...former, active: false });
+    expect(await runs()).toBe(false);
+    w.medplum.addPerson(former);
+    expect(await runs()).toBe(true);
+  });
+});
 
 describe('linkPerson', () => {
   it('gives every member record of one login the same new person ID', async () => {

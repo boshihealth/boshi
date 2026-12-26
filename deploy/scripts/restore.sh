@@ -10,14 +10,15 @@
 #
 # An encrypted backup asks for the passphrase it was made with.
 #
-# Usage, from anywhere:  bash deploy/scripts/restore.sh <backup folder> [--skip-backup]
+# Usage, from anywhere:  bash deploy/scripts/restore.sh <backup> [--skip-backup]
+#   <backup> is a folder made by backup.sh, or a .tar file downloaded from Boshi's Settings
 #   --skip-backup   don't back up the current data first (for when it is too broken to back up)
 set -euo pipefail
 umask 077
 
 deploy_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 usage() {
-  echo "Usage: bash deploy/scripts/restore.sh <backup folder> [--skip-backup]" >&2
+  echo "Usage: bash deploy/scripts/restore.sh <backup folder or .tar file> [--skip-backup]" >&2
   exit 2
 }
 stop() {
@@ -37,7 +38,19 @@ for arg in "$@"; do
   esac
 done
 [[ -n "$from" ]] || usage
-[[ -d "$from" ]] || stop "There is no folder $from."
+unpacked=""
+drop_unpacked() { if [[ -n "$unpacked" ]]; then rm -rf "$unpacked"; fi; }
+if [[ -f "$from" && "$from" == *.tar ]]; then
+  # Downloaded from Boshi's Settings: the same folder in one file. Unpacked next to it, where
+  # there was room for the backup, and still encrypted.
+  unpacked="$(mktemp -d "$(cd "$(dirname "$from")" && pwd)/.boshi-restore.XXXXXX")"
+  trap drop_unpacked EXIT
+  echo "Unpacking ..."
+  tar -xf "$from" -C "$unpacked" --strip-components=1 ||
+    stop "The backup is damaged or was not downloaded completely. Nothing was changed."
+  from="$unpacked"
+fi
+[[ -d "$from" ]] || stop "There is no backup $from."
 from="$(cd "$from" && pwd)"
 
 cd "$deploy_dir"
@@ -140,6 +153,7 @@ echo
 
 swapping=0 finished=0
 on_exit() {
+  drop_unpacked
   if ((finished)); then return; fi
   echo >&2
   if ((swapping)); then
@@ -158,12 +172,14 @@ if [[ ! -f .env ]] && ((has_settings)); then
 fi
 
 # On a new computer, later backups go on with the same passphrase.
-if [[ -n "$ext" && ! -e backup-key ]]; then
-  rm -rf backup-key.new
-  mkdir backup-key.new
-  printf '%s\n' "$secret" | age-keygen -y >backup-key.new/public.txt
-  cp "$from/key.age" backup-key.new/locked.age
-  mv backup-key.new backup-key
+if [[ -n "$ext" && ! -s backup-key/public.txt ]]; then
+  # public.txt goes last: without it there is no passphrase yet. Its first line says which locked
+  # half belongs to it (see backup.sh).
+  mkdir -p backup-key
+  cp "$from/key.age" backup-key/locked.age
+  public="$(printf '%s\n' "$secret" | age-keygen -y)"
+  printf '# locked.age %s\n%s\n' "$(checksum backup-key/locked.age | cut -d ' ' -f 1)" "$public" \
+    >backup-key/public.txt
   echo "New backups on this computer will use the same passphrase."
 fi
 
@@ -178,7 +194,7 @@ if ((has_data && !skip_backup)); then
 fi
 
 echo "Stopping Boshi ..."
-docker compose --profile admin stop web connector accounts medplum-app medplum-server
+docker compose --profile admin stop web backup connector accounts medplum-app medplum-server
 
 sql() { docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U medplum -d postgres; }
 in_volume() { # volume, then a shell command; its input is this function's input

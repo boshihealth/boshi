@@ -1,0 +1,5 @@
+# Build context is the repo root: send only what the backup image copies.
+*
+!services/backup/package.json
+!services/backup/*.sh
+!services/backup/src

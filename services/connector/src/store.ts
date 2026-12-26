@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { PortalKey } from './smart.ts';
 import type { SyncResult } from './sync.ts';
 
 /** The connector's own Medplum login in one household, limited to health records. */
@@ -17,6 +18,8 @@ export interface Connection {
   memberId: string;
   /** The portal's FHIR address. */
   fhirUrl: string;
+  /** The health system chosen. Missing on the test portal. */
+  portalName?: string;
   /** Who the portal says these records belong to. */
   portalPatientId: string;
   portalPatientName?: string;
@@ -26,6 +29,8 @@ export interface Connection {
   /** ISO date-time. */
   accessTokenExpiresAt: string;
   refreshToken?: string;
+  /** Gets new access tokens without a new sign-in. Missing when the portal didn't allow it. */
+  key?: PortalKey;
   connectedAt: string;
   /**
    * When an admin first chose to bring this person's records in. From then on they come in after
@@ -39,7 +44,14 @@ export interface Connection {
 export interface StoreData {
   logins: Record<string, HouseholdLogin>;
   connections: Connection[];
+  /**
+   * Whose portal records are made up (Epic's test portal) and whose are real, by member. Kept after
+   * disconnecting, since the records stay: the two must never mix in one person.
+   */
+  recordKinds?: Record<string, RecordKind>;
 }
+
+export type RecordKind = 'test' | 'real';
 
 export class StoreError extends Error {}
 

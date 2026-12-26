@@ -66,7 +66,7 @@ Any reverse proxy with a certificate works, such as [Caddy](https://caddyserver.
 
 ## Web app
 
-`web` serves Boshi's family web app (`apps/web`), built into a small nginx image (`docker compose up -d --build`). It runs as an unprivileged user, on a read-only file system, and forwards `/api/accounts/` to the accounts service, `/api/connector/` to the connector, and Medplum's API paths (`/fhir/`, `/auth/`, `/oauth2/`, `/admin/`, `/storage/`, …) to the Medplum server, so browsers only need the web app's address.
+`web` serves Boshi's family web app (`apps/web`), built into a small nginx image (`docker compose up -d --build`). It runs as an unprivileged user, on a read-only file system, and forwards `/api/accounts/` to the accounts service, `/api/connector/` to the connector, `/api/backup/` to the backup service, and Medplum's API paths (`/fhir/`, `/auth/`, `/oauth2/`, `/admin/`, `/storage/`, …) to the Medplum server, so browsers only need the web app's address.
 
 - **Address:** `BOSHI_WEB_PORT` (default 8105) on `BOSHI_BIND_ADDRESS`. `BOSHI_WEB_ORIGIN` (default `http://localhost:8105`) is the address family members type; invite and password links point there, and Medplum accepts calls from it.
 - **Medplum's public address is the web app's.** Medplum's `MEDPLUM_BASE_URL` is `BOSHI_WEB_ORIGIN`, so the links it makes (signed file links, sign-in) come back through the web app. Changing `BOSHI_WEB_ORIGIN` needs `docker compose up -d`; anyone signed in signs in again. Port 8103 stays open on this computer for Boshi's own services and the admin app (`BOSHI_SERVER_ORIGIN`).
@@ -94,15 +94,22 @@ To check it is running: `docker compose ps accounts` (should be healthy) and `do
 
 ## Connector service (patient portals)
 
-`connector` (`services/connector`) signs in to patient portals. Today it connects to Epic's public sandbox, which has only made-up patients, and brings records in when a household admin chooses **Bring in records** under **Settings → Patient portals**. Use a made-up family member for this: records from a portal can be hidden, but not edited or removed. After the first time, new records come in after each sign-in to the portal: Epic's sign-in lasts about an hour, so Boshi can't fetch them on its own later.
+`connector` (`services/connector`) signs in to patient portals that use Epic's MyChart, and brings records in when a household admin chooses **Bring in records** under **Settings → Patient portals**. Records from a portal can be hidden, but not edited or removed.
+
+There are two kinds of portal, each with its own client ID from Epic:
+
+- **Epic's test portal** has only made-up patients. Connect it to a made-up family member. Boshi doesn't let test and real records mix in one person.
+- **Real portals** are found by the name of a hospital or clinic, or a city. They need HTTPS (see above). They haven't been tried yet; start with the test portal.
 
 To turn it on:
 
-1. Register an app at <https://fhir.epic.com> with the redirect address `<BOSHI_WEB_ORIGIN>/api/connector/callback` (`http://localhost:8105/api/connector/callback` by default), as a public client.
-2. Run `bash deploy/scripts/add-connector-settings.sh` and paste the app's **Non-Production Client ID** when asked. It also makes the encryption key.
+1. Register an app at <https://fhir.epic.com> with the redirect address `<BOSHI_WEB_ORIGIN>/api/connector/callback` (`http://localhost:8105/api/connector/callback` by default). Leave **Is this app a confidential client?** unticked, tick **Can Register Dynamic Clients**, and choose **JWT Bearer Grant Type**. Do this before marking the app ready for production: most settings can't be changed after that. Epic can take from half an hour to a day to pass changes on.
+2. Run `bash deploy/scripts/add-connector-settings.sh` and paste the app's **Non-Production Client ID** and, if you want real portals, its **Production Client ID**. It also makes the encryption key.
 3. `cd deploy && docker compose up -d --build`
 
-- **Portal tokens** are encrypted (AES-256-GCM) in the `connector-data` volume, never in Medplum. The key is `BOSHI_CONNECTOR_KEY` in `.env`; without it the tokens can't be read, and everyone connects their portals again.
+- **Staying signed in:** after a sign-in, Boshi makes a key for that one connection and asks the portal to accept it. If the portal does, **Update now** goes on working for as long as the person allowed on the portal's page. If not, the sign-in lasts about an hour, and new records come in after each new sign-in. `docker compose logs connector` (in `deploy`) says which it was.
+- **List of hospitals and clinics:** `services/connector/src/health-systems.json`, made from Epic's public list, so searches never leave your server. To refresh it, run `npm run update-health-systems -w @boshi/connector` and rebuild.
+- **Portal tokens and keys** are encrypted (AES-256-GCM) in the `connector-data` volume, never in Medplum. The key is `BOSHI_CONNECTOR_KEY` in `.env`; without it the tokens can't be read, and everyone connects their portals again.
 - **Limited login:** the first time an admin connects a portal in a household, the service makes itself a Medplum login there with that admin's rights. It can read, add and update health records, but not delete them, and can't reach logins, access policies or settings. In Medplum's admin app it is the client called "Boshi connector". The service never holds the super-admin client.
 - **Port:** `BOSHI_CONNECTOR_PORT` (default 8106) on `BOSHI_BIND_ADDRESS`; browsers reach it at `/api/connector` through the `web` service.
 - **Problems:** `docker compose logs connector` gives the reason a portal sign-in failed, without codes, tokens or names.
@@ -133,22 +140,28 @@ Don't change the image versions by hand: Medplum must be upgraded one minor vers
 
 ## Your data
 
-Three Docker volumes hold everything: `boshi_postgres-data` (the health records), `boshi_binary-data` (uploaded files) and `boshi_connector-data` (portal connections). `docker compose down` keeps them; `docker compose down -v` **deletes them**.
+Three Docker volumes hold everything that matters: `boshi_postgres-data` (the health records), `boshi_binary-data` (uploaded files) and `boshi_connector-data` (portal connections). `docker compose down` keeps them; `docker compose down -v` **deletes them**.
 
 ### Back up
+
+There are two ways. Both make the same kind of encrypted backup of everything, check that it can be read back, and leave Boshi running. Do it before every upgrade, and regularly in between.
+
+**In the web app:** **Settings → Backup** makes one and downloads it to the device you're on. It shows only for the person who set up this server, because a backup covers every household on it. The first time, it asks you to choose a passphrase, or makes one for you. That needs [HTTPS](#https), or a browser on the server itself. The script below uses the same passphrase.
+
+**On the server:**
 
 ```sh
 bash deploy/scripts/backup.sh                  # saves to ~/boshi-backups
 bash deploy/scripts/backup.sh /path/to/folder  # or anywhere else
 ```
 
-This saves all three, plus your settings (`deploy/.env`), in a new dated folder, and checks that it can be read back. Boshi keeps running. Do it before every upgrade, and regularly in between.
+This saves all three, plus your settings (`deploy/.env`), in a new dated folder.
 
 Backups are encrypted with [age](https://age-encryption.org), a small free tool: `sudo apt install age` (Debian, Ubuntu) or `brew install age` (Mac). Version 1.3 or later is best; if your system's is older, get it from [age's releases](https://github.com/FiloSottile/age/releases). The first backup asks you to choose a passphrase. After that, backups need no typing.
 
 - **Save the passphrase** in a password manager or on paper, not only on this computer. Without it, nobody can open your backups.
 - **Make it long:** at least 16 characters, or five or six random words. Anyone who gets a backup can keep guessing. Press Enter without typing to have one made for you.
-- **To change it,** add `--new-passphrase`. Earlier backups still need the earlier passphrase.
+- **To change it,** use **Change passphrase** in the web app, which asks for the current one, or add `--new-passphrase` here, which doesn't. Earlier backups still need the earlier passphrase.
 - **Without encryption:** add `--not-encrypted`. Anyone who gets that folder can read your family's records and every Boshi password.
 - **Keep a copy off this computer,** or a broken disk takes the backup with it.
 - **To back up every night,** make one backup yourself first, to set the passphrase. Then run `crontab -e` and add a line like this one, with your own paths. Old backups are never deleted for you, so clear them out now and then.
@@ -157,11 +170,15 @@ Backups are encrypted with [age](https://age-encryption.org), a small free tool:
   15 3 * * * bash /path/to/boshi/deploy/scripts/backup.sh /path/to/folder
   ```
 
+The web app's backups are made by the `backup` service (`services/backup`). It can read everything Boshi keeps, `.env` included, but can't change those files. The one folder here it can change is `backup-key`, for setting the passphrase. It sees the passphrase only while you set or change it, and doesn't save or log it. It has no port on this computer, and the backups it makes are always encrypted. A finished backup is deleted from the server after an hour. `docker compose logs backup` (in `deploy`) says why one failed.
+
 ### Restore
 
 ```sh
 bash deploy/scripts/restore.sh ~/boshi-backups/boshi-backup-<date>-<time>
 ```
+
+For a backup downloaded from the web app, copy the `.tar` file to the server and give its path instead.
 
 This **replaces everything Boshi has now**. It asks for the backup's passphrase, checks the backup, asks you to type `restore`, and saves a backup of the current data to `~/boshi-backups` before it changes anything. Boshi is off for a few minutes. If the backup fails to load, the current records stay as they were.
 
