@@ -144,9 +144,14 @@ bash deploy/scripts/backup.sh /path/to/folder  # or anywhere else
 
 This saves all three, plus your settings (`deploy/.env`), in a new dated folder, and checks that it can be read back. Boshi keeps running. Do it before every upgrade, and regularly in between.
 
-- **Keep it private.** It holds your family's health records and every Boshi password, and it is **not encrypted**. Put it on an encrypted disk, or encrypt the folder yourself.
+Backups are encrypted with [age](https://age-encryption.org), a small free tool: `sudo apt install age` (Debian, Ubuntu) or `brew install age` (Mac). Version 1.3 or later is best; if your system's is older, get it from [age's releases](https://github.com/FiloSottile/age/releases). The first backup asks you to choose a passphrase. After that, backups need no typing.
+
+- **Save the passphrase** in a password manager or on paper, not only on this computer. Without it, nobody can open your backups.
+- **Make it long:** at least 16 characters, or five or six random words. Anyone who gets a backup can keep guessing. Press Enter without typing to have one made for you.
+- **To change it,** add `--new-passphrase`. Earlier backups still need the earlier passphrase.
+- **Without encryption:** add `--not-encrypted`. Anyone who gets that folder can read your family's records and every Boshi password.
 - **Keep a copy off this computer,** or a broken disk takes the backup with it.
-- **To back up every night,** run `crontab -e` and add a line like this one, with your own paths. Old backups are never deleted for you, so clear them out now and then.
+- **To back up every night,** make one backup yourself first, to set the passphrase. Then run `crontab -e` and add a line like this one, with your own paths. Old backups are never deleted for you, so clear them out now and then.
 
   ```
   15 3 * * * bash /path/to/boshi/deploy/scripts/backup.sh /path/to/folder
@@ -158,9 +163,9 @@ This saves all three, plus your settings (`deploy/.env`), in a new dated folder,
 bash deploy/scripts/restore.sh ~/boshi-backups/boshi-backup-<date>-<time>
 ```
 
-This **replaces everything Boshi has now**. It checks the backup, asks you to type `restore`, and saves a backup of the current data to `~/boshi-backups` before it changes anything. Boshi is off for a few minutes. If the backup fails to load, the current records stay as they were.
+This **replaces everything Boshi has now**. It asks for the backup's passphrase, checks the backup, asks you to type `restore`, and saves a backup of the current data to `~/boshi-backups` before it changes anything. Boshi is off for a few minutes. If the backup fails to load, the current records stay as they were.
 
-- **On a new computer:** get the same version of this repository, install Docker, and run the command above _instead of_ `generate-env.sh`. The settings come from the backup. If the new computer has another address, change `BOSHI_WEB_ORIGIN` in `.env` afterwards and run `docker compose up -d`.
+- **On a new computer:** get the same version of this repository, install Docker, and run the command above _instead of_ `generate-env.sh`. The settings come from the backup, and later backups there use the same passphrase. If the new computer has another address, change `BOSHI_WEB_ORIGIN` in `.env` afterwards and run `docker compose up -d`.
 - **Same version only:** a backup goes back into the Medplum version it came from. Restore first, then upgrade.
 - **An existing `.env` is never changed.** If it doesn't match the backup, the script stops and says what to do.
 - **If the current data is too broken to back up,** add `--skip-backup`.

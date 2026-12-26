@@ -4,6 +4,9 @@
 !.env.example
 *.pem
 *.key
+# The key that locks backups (deploy/scripts/backup.sh)
+/deploy/backup-key/
+/deploy/backup-key.new/
 
 # Real health data must never be committed
 /data/
