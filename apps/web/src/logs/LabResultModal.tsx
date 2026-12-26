@@ -1,10 +1,13 @@
 import { Box, Group, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { useMedplum } from '@medplum/react-hooks';
+import { EarlierVersions } from '../components/EarlierVersions.tsx';
 import { Modal } from '../components/Popup.tsx';
 import { formatRecordDate } from '../member/records.ts';
+import { changesOf, isWholeHistory, snapshotsOf, VERSION_LIMIT } from '../member/versions.ts';
 import { surfaces } from '../theme.ts';
 import { LabBadges } from './LabRows.tsx';
-import { labChart, type LabResult } from './labs.ts';
+import { CORRECTED, labChart, labView, type LabResult } from './labs.ts';
 import { TrendChart } from './TrendChart.tsx';
 
 /** One lab test over time: a chart when there are numbers to compare, and every result. */
@@ -16,7 +19,17 @@ export function LabResultModal({
   history: readonly LabResult[];
   onClose: () => void;
 }) {
+  const medplum = useMedplum();
   const phone = useMediaQuery('(max-width: 36em)');
+  const loadChanges = async (id: string) => {
+    const versions = await medplum.readHistory(
+      'Observation',
+      id,
+      { count: VERSION_LIMIT },
+      { cache: 'no-cache' },
+    );
+    return changesOf(snapshotsOf(versions), labView, isWholeHistory(versions));
+  };
   const chart = labChart(history);
   const largest = Math.max(...(chart?.points.map((p) => Math.abs(p.value)) ?? [0]));
 
@@ -74,6 +87,11 @@ export function LabResultModal({
                 <Text size="sm" mt={4} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {r.note}
                 </Text>
+              )}
+              {r.status === CORRECTED && r.id && (
+                <Box mt="xs">
+                  <EarlierVersions load={() => loadChanges(r.id)} />
+                </Box>
               )}
             </Box>
           ))}

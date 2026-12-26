@@ -144,6 +144,11 @@ export function SetPasswordPage() {
               <Button type="submit" loading={busy}>
                 Save and sign in
               </Button>
+              <Text size="xs" c="dimmed">
+                Boshi is designed to send its makers anonymous usage data, never health information.
+                It doesn’t send any yet. Your household’s admin chooses whether it’s on, and you can
+                see what it covers in Settings, under Usage data.
+              </Text>
             </Stack>
           </form>
         )}

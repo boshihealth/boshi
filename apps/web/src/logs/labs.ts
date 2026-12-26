@@ -7,7 +7,8 @@ import type {
   ObservationComponent,
   Quantity,
 } from '@medplum/fhirtypes';
-import { conceptName, describeSource, isMistake } from '../member/records.ts';
+import { conceptName, describeSource, formatRecordDate, isMistake } from '../member/records.ts';
+import type { VersionView } from '../member/versions.ts';
 
 /**
  * Lab results in plain words. Boshi shows only what the lab sent: its value, its normal range and
@@ -149,6 +150,9 @@ function testKey(code: CodeableConcept): string {
     : (conceptName(code)?.trim().toLowerCase() ?? '');
 }
 
+/** The status of a result the lab changed after calling it final. */
+export const CORRECTED = 'Corrected';
+
 function statusOf(obs: Observation): string | undefined {
   switch (obs.status) {
     case 'registered':
@@ -156,7 +160,7 @@ function statusOf(obs: Observation): string | undefined {
       return 'Not final yet';
     case 'amended':
     case 'corrected':
-      return 'Corrected';
+      return CORRECTED;
     default:
       return undefined;
   }
@@ -203,6 +207,20 @@ export function labResult(obs: Observation): LabResult | undefined {
     ...(date ? { date } : {}),
     ...(source ? { source } : {}),
   };
+}
+
+/** What one version of a result said, to compare it with others. */
+export function labView(obs: Observation): VersionView {
+  const r = labResult(obs);
+  const facts: [string, string | undefined][] = [
+    ['Result', r?.value],
+    ['Flagged by the lab', r?.flag],
+    ["Lab's normal range", r?.range],
+    ['Status', r?.status],
+    ['Date', formatRecordDate(r?.date)],
+    ['Notes', r?.note],
+  ];
+  return { facts: facts.flatMap(([label, value]) => (value ? [{ label, value }] : [])) };
 }
 
 const time = (date: string | undefined) => (date ? Date.parse(date) || 0 : 0);

@@ -11,11 +11,12 @@ import {
   Text,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import type { DocumentReference } from '@medplum/fhirtypes';
+import type { DiagnosticReport, DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { notifications } from '@mantine/notifications';
 import { IconPencil, IconPrinter, IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
+import { EarlierVersions } from '../../components/EarlierVersions.tsx';
 import { Modal } from '../../components/Popup.tsx';
 import { reportDocument } from '../../logs/lab-reports.ts';
 import { parseCda, type CdaDocument } from '../../member/ccda.ts';
@@ -31,6 +32,14 @@ import {
 import { frameNote, type FramedNote } from '../../member/html-note.ts';
 import { openToPrint, printPage } from '../../member/print.ts';
 import { documentItem, documentTypeLabel, formatRecordDate } from '../../member/records.ts';
+import {
+  changesOf,
+  documentView,
+  isWholeHistory,
+  snapshotsOf,
+  VERSION_LIMIT,
+  type VersionChange,
+} from '../../member/versions.ts';
 import { base64ToBlob, downloadFile, isOwnFile } from '../../transfer/files.ts';
 import { CcdView } from './CcdView.tsx';
 import { HtmlNote } from './HtmlNote.tsx';
@@ -57,7 +66,7 @@ type ViewState =
  * A document the family added can have its details edited or be removed from here.
  */
 export function DocumentViewer({
-  doc,
+  doc: current,
   report = false,
   memberName,
   onClose,
@@ -76,6 +85,9 @@ export function DocumentViewer({
   const medplum = useMedplum();
   const phone = useMediaQuery('(max-width: 36em)');
   const [state, setState] = useState<ViewState>({ status: 'loading' });
+  /** The earlier version on screen, if not the current one. */
+  const [earlier, setEarlier] = useState<VersionChange<DocumentReference>>();
+  const doc = earlier?.before ?? current;
   const item = documentItem(doc);
   const changeable = canChangeDocument(doc);
   /** The words of a health summary or text note, as shown. */
@@ -106,7 +118,7 @@ export function DocumentViewer({
       // Read it again first: the file link Medplum gives out is signed and expires.
       const opts = { cache: 'no-cache' as const };
       let fresh = doc;
-      if (doc.id) {
+      if (doc.id && !earlier) {
         fresh = report
           ? reportDocument(await medplum.readResource('DiagnosticReport', doc.id, opts))
           : await medplum.readResource('DocumentReference', doc.id, opts);
@@ -173,7 +185,26 @@ export function DocumentViewer({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [medplum, doc, report]);
+  }, [medplum, doc, earlier, report]);
+
+  function show(version: VersionChange<DocumentReference> | undefined) {
+    setState({ status: 'loading' });
+    setEarlier(version);
+  }
+
+  async function loadChanges() {
+    const id = current.id ?? '';
+    const newest = { count: VERSION_LIMIT };
+    const opts = { cache: 'no-cache' as const };
+    const history = report
+      ? await medplum.readHistory('DiagnosticReport', id, newest, opts)
+      : await medplum.readHistory('DocumentReference', id, newest, opts);
+    const versions = snapshotsOf<DiagnosticReport | DocumentReference>(history).map((s) => ({
+      at: s.at,
+      value: s.value.resourceType === 'DiagnosticReport' ? reportDocument(s.value) : s.value,
+    }));
+    return changesOf(versions, documentView, isWholeHistory(history));
+  }
 
   const facts = [
     item.detail,
@@ -185,6 +216,22 @@ export function DocumentViewer({
   return (
     <Modal opened onClose={onClose} title={item.title} fullScreen={phone} size="xl">
       <Stack>
+        {earlier && (
+          <Alert color="yellow" title="This is an earlier version">
+            <Stack gap="xs" align="flex-start">
+              <Text size="sm">It was replaced {formatRecordDate(earlier.at)}.</Text>
+              <Button
+                variant="default"
+                size="compact-sm"
+                onClick={() => {
+                  show(undefined);
+                }}
+              >
+                Back to the current version
+              </Button>
+            </Stack>
+          </Alert>
+        )}
         {facts.length > 0 && (
           <Text size="sm" c="dimmed">
             {facts.join(' · ')}
@@ -241,7 +288,10 @@ export function DocumentViewer({
             </Group>
           </>
         )}
-        {(onEdit ?? onRemove) && (
+        {current.id && !earlier && (
+          <EarlierVersions load={loadChanges} canOpen={hasFile} onOpen={show} />
+        )}
+        {!earlier && (onEdit ?? onRemove) && (
           <>
             <Divider />
             {changeable ? (

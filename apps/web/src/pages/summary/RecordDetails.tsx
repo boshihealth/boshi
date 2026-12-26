@@ -1,10 +1,13 @@
 import { Alert, Anchor, Badge, Button, Divider, Group, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { useMedplum } from '@medplum/react-hooks';
 import { IconEye, IconEyeOff, IconPencil, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
+import { EarlierVersions } from '../../components/EarlierVersions.tsx';
 import { Drawer } from '../../components/Popup.tsx';
 import { formatRecordDate, type RecordItem } from '../../member/records.ts';
 import { BADGE_COLORS } from './SummarySection.tsx';
+import { loadEntryChanges } from './versions.ts';
 
 /** What the parent can do with a record: change or remove one they entered, hide one they didn't. */
 export interface RecordActions {
@@ -40,8 +43,10 @@ export function RecordDetails({
   onSeparate,
   onRejoin,
 }: RecordDetailsProps) {
+  const medplum = useMedplum();
   const phone = useMediaQuery('(max-width: 36em)');
   const updated = formatRecordDate(item.updated);
+  const { resource } = item;
   return (
     <Drawer
       opened
@@ -92,6 +97,7 @@ export function RecordDetails({
             </Text>
           )}
         </Stack>
+        {resource?.id && <EarlierVersions load={() => loadEntryChanges(medplum, resource)} />}
         {item.copies && item.copies.length > 0 && (
           <Copies copies={item.copies} onOpenCopy={onOpenCopy} onSeparate={onSeparate} />
         )}
