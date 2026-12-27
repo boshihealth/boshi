@@ -274,9 +274,9 @@ services:
     build:
       context: ..
       dockerfile: services/backup/Dockerfile
-      # Downloads use this computer's own connection: a build can't reach a name server that only
-      # has an IPv6 address, which is what some home routers give out.
-      network: host
+      # "host" is for home networks where the build can't look up addresses (see README.md). Not the
+      # default, because some versions of Docker refuse it.
+      network: ${BOSHI_BUILD_NETWORK:-default}
     image: boshi/backup:dev
     restart: unless-stopped
     depends_on:
@@ -332,7 +332,7 @@ services:
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
-      network: host # see `backup`
+      network: ${BOSHI_BUILD_NETWORK:-default} # see `backup`
     image: boshi/web:dev
     restart: unless-stopped
     depends_on:

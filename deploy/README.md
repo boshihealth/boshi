@@ -18,6 +18,8 @@ docker compose ps              # wait until medplum-server, accounts, connector 
 
 Then open Boshi at http://localhost:8105 and sign in with the admin email you chose; the password is `BOSHI_ADMIN_PASSWORD` in `deploy/.env`. The first sign-in starts setup (below).
 
+**The build stops with `EAI_AGAIN`, or can't find an address?** Some home routers only give out an IPv6 name server, which Docker's builds can't reach. Add `BOSHI_BUILD_NETWORK=host` to `deploy/.env`, then run `docker compose up -d --build` again.
+
 Medplum's admin app is only for troubleshooting: `docker compose --profile admin up -d`, then http://localhost:3000.
 
 ## Settings
