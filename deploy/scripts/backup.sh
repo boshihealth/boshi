@@ -116,7 +116,9 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$deploy_dir"
-project="${COMPOSE_PROJECT_NAME:-boshi}"
+# Whose data: this copy's own, by the name in its Compose file, so never another Boshi's.
+project="${COMPOSE_PROJECT_NAME:-$(sed -n 's/^name: *//p' compose.yaml)}"
+[[ -n "$project" ]] || { echo "deploy/compose.yaml has no name, so its data can't be found." >&2; exit 1; }
 busybox="$(sed -n 's/^ *image: \(busybox:.*\)$/\1/p' compose.yaml)"
 
 if ! docker compose exec -T postgres pg_isready -q -U medplum -d medplum </dev/null; then
