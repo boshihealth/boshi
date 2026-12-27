@@ -13,6 +13,7 @@ import { memberDisplayName } from '../household.ts';
 import {
   careTeamPractitionerIds,
   familyCareTeam,
+  familyInput,
   MANUAL_SOURCE,
   newFamilyCareTeam,
   parsePersonName,
@@ -72,6 +73,9 @@ async function findOrCreateClinic(
  * Saves a provider the family entered, as shared household records: the Practitioner, their
  * clinic (Organization), office (Location, holding the address) and PractitionerRole (specialty,
  * clinic, office, phone). Nothing here says which member sees them; that is each member's CareTeam.
+ *
+ * For a provider from a patient portal, the portal's records are left as they are: only a role and
+ * office of the family's own are written, with what differs from the portal's.
  */
 export async function saveProvider(
   medplum: MedplumClient,
@@ -79,23 +83,28 @@ export async function saveProvider(
   records: ProviderRecords,
   existing?: Provider,
 ): Promise<Practitioner> {
-  const name = input.name.trim();
-  const clinic = input.clinic.trim();
-  const address = input.address.trim();
-  const phone = input.phone.trim();
-  const specialty = input.specialty.trim();
+  const { name, clinic, address, phone, specialty } = familyInput(input, existing);
+  const oldRole = existing?.role?.meta?.source === MANUAL_SOURCE ? existing.role : undefined;
+  if (existing && !existing.manual && !oldRole && !(clinic || address || phone || specialty)) {
+    return existing.practitioner; // Nothing of the family's own to keep.
+  }
 
-  const practitioner = existing
-    ? await medplum.updateResource<Practitioner>({
-        ...existing.practitioner,
-        name: [parsePersonName(name), ...(existing.practitioner.name ?? []).slice(1)],
-      })
-    : await medplum.createResource<Practitioner>({
-        resourceType: 'Practitioner',
-        meta: { source: MANUAL_SOURCE },
-        active: true,
-        name: [parsePersonName(name)],
-      });
+  let practitioner: Practitioner;
+  if (!existing) {
+    practitioner = await medplum.createResource<Practitioner>({
+      resourceType: 'Practitioner',
+      meta: { source: MANUAL_SOURCE },
+      active: true,
+      name: [parsePersonName(name)],
+    });
+  } else if (existing.manual) {
+    practitioner = await medplum.updateResource<Practitioner>({
+      ...existing.practitioner,
+      name: [parsePersonName(name), ...(existing.practitioner.name ?? []).slice(1)],
+    });
+  } else {
+    practitioner = existing.practitioner;
+  }
 
   const organization = clinic
     ? existing?.organization?.name?.trim().toLowerCase() === clinic.toLowerCase()
@@ -128,9 +137,7 @@ export async function saveProvider(
   }
 
   const role: PractitionerRole = {
-    ...(existing?.role?.meta?.source === MANUAL_SOURCE
-      ? existing.role
-      : { resourceType: 'PractitionerRole', meta: { source: MANUAL_SOURCE } }),
+    ...(oldRole ?? { resourceType: 'PractitionerRole', meta: { source: MANUAL_SOURCE } }),
     resourceType: 'PractitionerRole',
     active: true,
     practitioner: ref(practitioner, name),

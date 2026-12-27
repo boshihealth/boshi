@@ -1,4 +1,4 @@
-import { ProviderSpecialties } from '@boshi/fhir-model';
+import { parseSourceUri, ProviderSpecialties } from '@boshi/fhir-model';
 import {
   Alert,
   Autocomplete,
@@ -68,6 +68,12 @@ export function ProviderFormModal({
 
   const error = validateProvider(input);
   const noneChosen = chosen.length === 0;
+  const original =
+    provider && !provider.manual
+      ? parseSourceUri(provider.practitioner.meta?.source ?? '')?.plugin === 'file-import'
+        ? 'imported file'
+        : 'patient portal'
+      : undefined;
   const set = (field: keyof ProviderInput) => (value: string) => {
     setInput((current) => ({ ...current, [field]: value }));
   };
@@ -110,11 +116,19 @@ export function ProviderFormModal({
       fullScreen={phone}
     >
       <Stack>
+        {original && (
+          <Text size="sm" c="dimmed">
+            This provider came from {original === 'imported file' ? 'an' : 'a'} {original}. What you
+            change here is saved as your family's own details, and the original record isn't
+            changed. Clear a field to go back to what the {original} says.
+          </Text>
+        )}
         <TextInput
           label="Name"
           placeholder="e.g. Dr. Elena Lin, MD"
-          withAsterisk
-          data-autofocus
+          withAsterisk={!original}
+          disabled={Boolean(original)}
+          data-autofocus={original ? undefined : true}
           value={input.name}
           onChange={(e) => {
             set('name')(e.currentTarget.value);

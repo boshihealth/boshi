@@ -37,6 +37,8 @@ import {
   byName,
   careTeamPractitionerIds,
   familyCareTeam,
+  hasFamilyDetails,
+  MANUAL_SOURCE,
   membersSeeing,
   phoneHref,
   providersFromRecords,
@@ -181,6 +183,17 @@ export function CareTeamPage() {
     : [];
   const seenBy = (provider: Provider) =>
     ready ? [...membersSeeing(provider.id, ready.careTeams, ready.records.roles)] : [];
+  /** Whose care team the family put them on. A portal's own care teams aren't the family's to edit. */
+  const chosenFor = (provider: Provider) =>
+    ready
+      ? [
+          ...membersSeeing(
+            provider.id,
+            ready.careTeams.filter((t) => t.meta?.source === MANUAL_SOURCE),
+            ready.records.roles,
+          ),
+        ]
+      : [];
   /** First names of the other members who still see this provider. */
   const othersSeeing = (provider: Provider) => {
     const ids = seenBy(provider).filter((id) => id !== memberId);
@@ -393,7 +406,7 @@ export function CareTeamPage() {
           records={ready.records}
           careTeams={ready.careTeams}
           provider={dialog.kind === 'edit' ? dialog.provider : undefined}
-          seenBy={dialog.kind === 'edit' ? seenBy(dialog.provider) : undefined}
+          seenBy={dialog.kind === 'edit' ? chosenFor(dialog.provider) : undefined}
           onClose={() => {
             setDialog(undefined);
           }}
@@ -538,7 +551,7 @@ function ProviderCard({
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-              {provider.manual && <Menu.Item onClick={onEdit}>Edit details</Menu.Item>}
+              <Menu.Item onClick={onEdit}>Edit details</Menu.Item>
               <Menu.Item color="red" onClick={onRemove}>
                 Remove from {firstName}'s care team
               </Menu.Item>
@@ -571,6 +584,7 @@ function ProviderCard({
           {source && (
             <Text size="xs" c="dimmed">
               {source}
+              {hasFamilyDetails(provider) && ', with details from your family'}
             </Text>
           )}
         </Stack>

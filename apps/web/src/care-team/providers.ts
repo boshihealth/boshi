@@ -21,6 +21,10 @@ import { conceptName } from '../member/records.ts';
  * - Each member has one CareTeam made by Boshi (subject = the member, `meta.source` manual) that
  *   lists the doctors they see. Only the CareTeam is about one member, so per-member sharing
  *   (ADR-020) hides who sees whom, while the shared doctor records hold nothing about a member.
+ * - A doctor from a patient portal keeps the portal's records as they are. What the family adds or
+ *   corrects goes in a PractitionerRole (and office) of the family's own, pointing to the portal's
+ *   Practitioner. It holds only what differs, and is shown first; the portal fills in the rest.
+ *   A sync finds records by the portal's ids, which the family's never have, so it can't touch them.
  */
 
 /** What a parent types in the Add provider form. */
@@ -53,9 +57,16 @@ export interface Provider {
   clinic?: string | undefined;
   address?: string | undefined;
   phone?: string | undefined;
-  /** Added by the family (so the family may edit it), not from a portal. */
+  /** Added by the family, not from a portal. */
   manual: boolean;
+  /** For a doctor from a portal: what the family entered, and what the portal says. */
+  overlay?: { family: ProviderDetails; portal: ProviderDetails } | undefined;
 }
+
+/** What can be known about where a doctor practises. */
+export type ProviderDetails = Partial<
+  Record<Exclude<keyof ProviderInput, 'name'>, string | undefined>
+>;
 
 export const MANUAL_SOURCE = sourceUri('manual');
 const isManual = (resource: { meta?: { source?: string } } | undefined) =>
@@ -132,39 +143,90 @@ export interface ProviderRecords {
 export function providerDirectory(records: ProviderRecords): Map<string, Provider> {
   const orgs = new Map(records.organizations.map((o) => [o.id, o]));
   const locations = new Map(records.locations.map((l) => [l.id, l]));
+  /** What one role says by itself, and the clinic and office it points to. */
+  const readRole = (role: PractitionerRole | undefined) => {
+    const organization = orgs.get(idOf(role?.organization, 'Organization'));
+    const location = locations.get(idOf(role?.location?.[0], 'Location'));
+    const details: ProviderDetails = {
+      specialty: role?.specialty?.map(conceptName).find(Boolean),
+      clinic: organization?.name ?? role?.organization?.display,
+      address: formatAddress(location?.address),
+      phone: phoneOf(role?.telecom),
+    };
+    return { role, organization, location, details };
+  };
   const directory = new Map<string, Provider>();
   for (const practitioner of records.practitioners) {
-    // A provider removed from the household is kept inactive (for history), not listed.
-    if (!practitioner.id || practitioner.active === false) {
+    if (!practitioner.id) {
       continue;
     }
     const roles = records.roles.filter(
       (r) => idOf(r.practitioner, 'Practitioner') === practitioner.id && r.active !== false,
     );
+    const manual = isManual(practitioner);
+    const familyRole = roles.find(isManual);
+    // A provider removed from the household is kept inactive (for history), not listed. One a
+    // portal marks inactive stays if the family added details, so those don't vanish.
+    if (practitioner.active === false && (manual || !familyRole)) {
+      continue;
+    }
     // Prefer the role the family entered; a portal may add others.
-    const role = roles.find(isManual) ?? roles[0];
-    const organization = orgs.get(idOf(role?.organization, 'Organization'));
-    const location = locations.get(idOf(role?.location?.[0], 'Location'));
-    const specialty = role?.specialty?.map(conceptName).find(Boolean);
+    const main = readRole(familyRole ?? roles[0]);
+    const base = manual ? main : readRole(roles.find((r) => !isManual(r)));
+    const known: ProviderDetails = {
+      ...base.details,
+      address:
+        base.details.address ??
+        formatAddress(base.organization?.address?.[0]) ??
+        formatAddress(practitioner.address?.[0]),
+      phone:
+        base.details.phone ?? phoneOf(practitioner.telecom) ?? phoneOf(base.organization?.telecom),
+    };
+    const family: ProviderDetails = manual || !familyRole ? {} : main.details;
     directory.set(practitioner.id, {
       id: practitioner.id,
       practitioner,
-      role,
-      organization,
-      location,
+      role: main.role,
+      organization: main.organization,
+      location: main.location,
       name: practitionerName(practitioner),
-      specialty,
-      clinic: organization?.name ?? role?.organization?.display,
-      address:
-        formatAddress(location?.address) ??
-        formatAddress(organization?.address?.[0]) ??
-        formatAddress(practitioner.address?.[0]),
-      phone:
-        phoneOf(role?.telecom) ?? phoneOf(practitioner.telecom) ?? phoneOf(organization?.telecom),
-      manual: isManual(practitioner),
+      specialty: family.specialty ?? known.specialty,
+      clinic: family.clinic ?? known.clinic,
+      address: family.address ?? known.address ?? formatAddress(main.organization?.address?.[0]),
+      phone: family.phone ?? known.phone ?? phoneOf(main.organization?.telecom),
+      manual,
+      overlay: manual ? undefined : { family, portal: known },
     });
   }
   return directory;
+}
+
+/** Whether the family has added or corrected anything about a doctor from a portal. */
+export const hasFamilyDetails = (provider: Provider) =>
+  Object.values(provider.overlay?.family ?? {}).some(Boolean);
+
+/**
+ * What to keep as the family's own when a provider's form is saved. For a doctor from a portal,
+ * that is only what differs from the portal's, so later corrections by the portal still show for
+ * the rest. Something the family entered before stays theirs, even if the portal now agrees.
+ */
+export function familyInput(input: ProviderInput, existing?: Provider): ProviderInput {
+  const overlay = existing?.overlay;
+  const own = (field: keyof ProviderDetails) => {
+    const typed = input[field].trim();
+    return overlay &&
+      typed === overlay.portal[field]?.trim() &&
+      typed !== overlay.family[field]?.trim()
+      ? ''
+      : typed;
+  };
+  return {
+    name: existing && overlay ? existing.name : input.name.trim(),
+    specialty: own('specialty'),
+    clinic: own('clinic'),
+    address: own('address'),
+    phone: own('phone'),
+  };
 }
 
 /** Sort providers by name. */

@@ -1,10 +1,23 @@
 import { sourceUri } from '@boshi/fhir-model';
 import { indexSearchParameterBundle } from '@medplum/core';
 import { readJson, SEARCH_PARAMETER_BUNDLE_FILES } from '@medplum/definitions';
-import type { Bundle, Patient, SearchParameter } from '@medplum/fhirtypes';
+import type {
+  Bundle,
+  Location,
+  Organization,
+  Patient,
+  Practitioner,
+  PractitionerRole,
+  SearchParameter,
+} from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { careTeamPractitionerIds, familyCareTeam } from './providers.ts';
+import {
+  careTeamPractitionerIds,
+  familyCareTeam,
+  hasFamilyDetails,
+  providerToInput,
+} from './providers.ts';
 import { loadCareTeams, removeFromHousehold, saveProvider, setProviderMembers } from './save.ts';
 
 beforeAll(() => {
@@ -110,6 +123,123 @@ describe('saveProvider and setProviderMembers', () => {
         (r) => r.practitioner?.reference === `Practitioner/${lin.id ?? ''}`,
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe('saveProvider for a doctor from a patient portal', () => {
+  const epic = { source: sourceUri('epic', 'https://portal.example.org/fhir') };
+
+  async function portalDoctor() {
+    const { medplum } = await family();
+    const doctor = await medplum.createResource<Practitioner>({
+      resourceType: 'Practitioner',
+      meta: epic,
+      active: true,
+      name: [{ text: 'Maya Osei, MD', family: 'Osei' }],
+    });
+    const clinic = await medplum.createResource<Organization>({
+      resourceType: 'Organization',
+      meta: epic,
+      name: 'Harbor Health',
+    });
+    const office = await medplum.createResource<Location>({
+      resourceType: 'Location',
+      meta: epic,
+      address: { text: '1 Pier Rd' },
+    });
+    const role = await medplum.createResource<PractitionerRole>({
+      resourceType: 'PractitionerRole',
+      meta: epic,
+      practitioner: { reference: `Practitioner/${doctor.id}` },
+      organization: { reference: `Organization/${clinic.id}` },
+      location: [{ reference: `Location/${office.id}` }],
+      specialty: [{ text: 'Cardiology' }],
+    });
+    const load = async () => {
+      const data = await loadCareTeams(medplum);
+      const provider = data.directory.get(doctor.id);
+      if (!provider) {
+        throw new Error('provider not listed');
+      }
+      return { ...data, provider };
+    };
+    /** Saves the form with some fields changed. */
+    const edit = async (changes: Partial<typeof input>) => {
+      const { records, provider } = await load();
+      await saveProvider(medplum, { ...providerToInput(provider), ...changes }, records, provider);
+      return load();
+    };
+    const familyRoles = async () =>
+      (await load()).records.roles.filter((r) => r.meta?.source === sourceUri('manual'));
+    return { medplum, doctor, clinic, office, role, load, edit, familyRoles };
+  }
+
+  it('keeps only the family’s own details, and leaves the portal’s records alone', async () => {
+    const { medplum, doctor, clinic, office, role, edit, familyRoles } = await portalDoctor();
+    const { provider } = await edit({ phone: '(415) 555-0123', name: 'Someone Else' });
+    expect(provider).toMatchObject({
+      name: 'Maya Osei, MD',
+      specialty: 'Cardiology',
+      clinic: 'Harbor Health',
+      address: '1 Pier Rd',
+      phone: '(415) 555-0123',
+      manual: false,
+    });
+    expect(hasFamilyDetails(provider)).toBe(true);
+
+    const [own, ...more] = await familyRoles();
+    expect(more).toEqual([]);
+    expect(own?.practitioner?.reference).toBe(`Practitioner/${doctor.id}`);
+    expect(own).not.toHaveProperty('specialty');
+    expect(own).not.toHaveProperty('organization');
+    expect(own).not.toHaveProperty('location');
+
+    await edit({ address: '9 Hill St', clinic: 'Hill Clinic' });
+    expect(await familyRoles()).toHaveLength(1);
+    for (const before of [doctor, clinic, office, role]) {
+      const now = await medplum.readResource(before.resourceType, before.id, {
+        cache: 'no-cache',
+      });
+      expect(now).toEqual(before);
+    }
+  });
+
+  it('keeps what the family typed when the portal changes, and shows the portal’s other news', async () => {
+    const { medplum, doctor, office, role, edit, load } = await portalDoctor();
+    await edit({ address: '9 Hill St' });
+    await medplum.updateResource({ ...office, address: { text: '2 Pier Rd' } });
+    await medplum.updateResource({
+      ...role,
+      specialty: [{ text: 'Heart surgery' }],
+      telecom: [{ system: 'phone', value: '415-555-0177' }],
+    });
+    expect((await load()).provider).toMatchObject({
+      address: '9 Hill St',
+      specialty: 'Heart surgery',
+      phone: '415-555-0177',
+    });
+    // Marked inactive by the portal: the family's details still show.
+    await medplum.updateResource({ ...doctor, active: false });
+    expect((await load()).provider.address).toBe('9 Hill St');
+  });
+
+  it('keeps a family value the portal later agrees with, through another edit', async () => {
+    const { medplum, office, edit, load } = await portalDoctor();
+    await edit({ address: '9 Hill St' });
+    await medplum.updateResource({ ...office, address: { text: '9 Hill St' } });
+    await edit({ phone: '415 555 0100' });
+    await medplum.updateResource({ ...office, address: { text: '3 Pier Rd' } });
+    expect((await load()).provider.address).toBe('9 Hill St');
+  });
+
+  it('goes back to the portal’s value when a field is cleared, and saves nothing for no change', async () => {
+    const { edit, familyRoles } = await portalDoctor();
+    await edit({});
+    expect(await familyRoles()).toEqual([]);
+    await edit({ address: '9 Hill St', specialty: 'Heart doctor' });
+    const { provider } = await edit({ address: '', specialty: '' });
+    expect(provider).toMatchObject({ address: '1 Pier Rd', specialty: 'Cardiology' });
+    expect(hasFamilyDetails(provider)).toBe(false);
   });
 });
 

@@ -149,6 +149,51 @@ describe('CareTeamPage', () => {
     expect(screen.getByText('Dr. Elena Lin')).toBeDefined();
   }, 20_000);
 
+  it('edits a provider added from portal records, without putting others on a care team', async () => {
+    const { medplum, hana, kenji, user } = await setup(async (m, hana, kenji) => {
+      const epic = { source: sourceUri('epic', 'https://portal.example.org/fhir') };
+      const osei = await m.createResource<Practitioner>({
+        ...provider('Maya Osei, MD', '1 Pier Rd'),
+        meta: epic,
+      });
+      // As before this could be edited: on the family's care team, with no details of its own.
+      await addToCareTeam(m, hana, osei, undefined);
+      await m.createResource({
+        resourceType: 'CareTeam',
+        meta: epic,
+        status: 'active',
+        subject: { reference: `Patient/${kenji.id ?? ''}` },
+        participant: [{ member: { reference: `Practitioner/${osei.id}` } }],
+      });
+    });
+    await user.click(await screen.findByRole('button', { name: 'More for Maya Osei, MD' }));
+    expect(screen.queryByRole('menuitem', { name: "Remove from your family's list" })).toBeNull();
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit details' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit provider' });
+    expect(within(dialog).getByText(/the original record isn't changed/)).toBeDefined();
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveProperty('disabled', true);
+    expect(within(dialog).getByRole('textbox', { name: 'Address (optional)' })).toHaveProperty(
+      'value',
+      '1 Pier Rd',
+    );
+    expect(within(dialog).getByRole('checkbox', { name: 'Kenji' })).toHaveProperty(
+      'checked',
+      false,
+    );
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Phone (optional)' }),
+      '(415) 555-0123',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('(415) 555-0123')).toBeDefined();
+    expect(screen.getByText('1 Pier Rd')).toBeDefined();
+    expect(screen.getByText(/with details from your family/)).toBeDefined();
+    const all = await teams(medplum);
+    expect(careTeamPractitionerIds(familyCareTeam(all, hana.id))).toHaveLength(1);
+    expect(familyCareTeam(all, kenji.id)).toBeUndefined();
+  }, 20_000);
+
   it('explains why a provider someone else sees can’t leave the family’s list', async () => {
     const { user } = await setup(async (m, hana, kenji) => {
       const patel = await m.createResource<Practitioner>(provider('Dr. Priya Patel, OD'));
