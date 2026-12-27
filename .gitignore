@@ -16,6 +16,8 @@ fhir-export*/
 # Claude Code: machine-specific notes
 AGENTS.local.md
 .claude/settings.local.json
+# Temporary copies of the repo that Claude Code's agents work in
+/.claude/worktrees/
 
 # Node / JS tooling
 node_modules/

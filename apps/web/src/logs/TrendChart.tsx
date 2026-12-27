@@ -115,11 +115,15 @@ export function TrendChart({
     setActive(best);
   }
 
+  // The year too when the chart is long, or isn't about this year.
+  const withYear =
+    t1 - t0 > 300 * 24 * 3600 * 1000 ||
+    new Date(last.time).getFullYear() !== new Date().getFullYear();
   const dateLabel = (t: number) =>
     new Date(t).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
-      ...(t1 - t0 > 300 * 24 * 3600 * 1000 ? { year: 'numeric' } : {}),
+      ...(withYear ? { year: 'numeric' } : {}),
     });
 
   return (

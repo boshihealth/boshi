@@ -132,8 +132,17 @@ describe('Labs on Labs & Logs', () => {
   }, 20_000);
 
   it('says so when they cannot be loaded, and still shows the logs', async () => {
-    const spy = vi.spyOn(MockClient.prototype, 'searchResourcePages').mockImplementation(() => {
-      throw new Error('offline');
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with `this` below
+    const read = MockClient.prototype.searchResourcePages;
+    const spy = vi.spyOn(MockClient.prototype, 'searchResourcePages').mockImplementation(function (
+      this: MockClient,
+      type,
+      ...rest
+    ) {
+      if (type === 'DiagnosticReport') {
+        throw new Error('offline');
+      }
+      return read.call(this, type, ...rest);
     });
     try {
       await setup(<LogsPage />);

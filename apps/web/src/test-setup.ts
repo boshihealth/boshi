@@ -30,6 +30,8 @@ class ResizeObserverStub {
   }
 }
 window.ResizeObserver = ResizeObserverStub;
+// Mantine's Select scrolls to the chosen option when it opens.
+Element.prototype.scrollIntoView = () => undefined;
 
 afterEach(() => {
   cleanup();

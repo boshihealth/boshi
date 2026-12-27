@@ -22,12 +22,14 @@ import { notifications } from '@mantine/notifications';
 import { useEffect, useMemo, useState } from 'react';
 import { useFreshKey } from '../../components/keep-fresh.ts';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
+import { DateFilterNotice, DateRangeFilter } from '../../components/DateRangeFilter.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
 import { reportEntries } from '../../logs/lab-reports.ts';
 import { LabReportModal } from '../../logs/LabReportModal.tsx';
 import { countText, type LabPanel } from '../../logs/labs.ts';
 import { useLabs } from '../../logs/useLabs.ts';
+import { ANY_TIME, dateRangeOf, filterByDate } from '../../member/date-filter.ts';
 import {
   documentTypesPresent,
   bestAttachment,
@@ -40,6 +42,7 @@ import {
   removedDocument,
   type TimelineEntry,
 } from '../../member/documents.ts';
+import { readAll } from '../../member/read-all.ts';
 import { describeSource, formatRecordDate } from '../../member/records.ts';
 import { useCurrentMember } from '../../members/MemberRoute.tsx';
 import { surfaces } from '../../theme.ts';
@@ -63,6 +66,7 @@ export function DocumentsPage() {
   const freshKey = useFreshKey();
   const [query, setQuery] = useState('');
   const [type, setType] = useState('all');
+  const [dateFilter, setDateFilter] = useState(ANY_TIME);
   const [showOlder, setShowOlder] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [openId, setOpenId] = useState<string>();
@@ -71,15 +75,13 @@ export function DocumentsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    medplum
-      .searchResources(
-        'DocumentReference',
-        { patient: `Patient/${memberId}`, _count: '500' },
-        { cache: 'no-cache' },
-      )
+    readAll(medplum, 'DocumentReference', {
+      patient: `Patient/${memberId}`,
+      _sort: '-_lastUpdated',
+    })
       .then((docs) => {
         if (!cancelled) {
-          setLoaded({ memberId, state: { status: 'ready', docs: [...docs] } });
+          setLoaded({ memberId, state: { status: 'ready', docs } });
         }
       })
       .catch(() => {
@@ -117,7 +119,7 @@ export function DocumentsPage() {
     [docs, showOlder],
   );
   const activeType = types.includes(type) ? type : 'all';
-  const entries = filterDocuments(docs, {
+  const matching = filterDocuments(docs, {
     query,
     type: activeType === 'all' ? undefined : activeType,
     showOlder,
@@ -128,6 +130,8 @@ export function DocumentsPage() {
       ? { ...entry, detail: [...report.panel.from, reportContents(report.panel)].join(' · ') }
       : entry;
   });
+  const dates = dateRangeOf(dateFilter);
+  const { shown: entries, undated } = filterByDate(matching, dates, (e) => e.date);
   const olderCount = docs.filter((d) => !isCurrentDocument(d)).length;
   const filtering = query.trim() !== '' || activeType !== 'all';
   const open = openId ? docs.find((d) => d.id === openId) : undefined;
@@ -248,7 +252,29 @@ export function DocumentsPage() {
             )}
           </Flex>
 
-          {entries.length === 0 ? (
+          <DateRangeFilter value={dateFilter} onChange={setDateFilter} />
+          {dates && (
+            <DateFilterNotice
+              empty={
+                entries.length > 0
+                  ? undefined
+                  : query.trim()
+                    ? `No documents match "${query.trim()}" and these dates.`
+                    : `No documents match ${filtering ? 'this filter and ' : ''}these dates.`
+              }
+              undated={
+                undated > 0
+                  ? `${String(undated)} ${undated === 1 ? 'document' : 'documents'}`
+                  : undefined
+              }
+              onClear={() => {
+                setDateFilter(ANY_TIME);
+              }}
+            />
+          )}
+
+          {entries.length > 0 && <Timeline entries={entries} docs={docs} onOpen={openDocument} />}
+          {entries.length === 0 && !dates && (
             <Stack gap="xs" align="flex-start">
               <Text c="dimmed">
                 No documents match{query.trim() ? ` "${query.trim()}"` : ' this filter'}.
@@ -266,8 +292,6 @@ export function DocumentsPage() {
                 </Button>
               )}
             </Stack>
-          ) : (
-            <Timeline entries={entries} docs={docs} onOpen={openDocument} />
           )}
 
           {olderCount > 0 && (

@@ -13,10 +13,13 @@ import { TrendChart } from './TrendChart.tsx';
 /** One lab test over time: a chart when there are numbers to compare, and every result. */
 export function LabResultModal({
   history,
+  allDates = false,
   onClose,
 }: {
   /** Every result of the test, newest first. */
   history: readonly LabResult[];
+  /** Say that this isn't limited to the dates chosen on the page. */
+  allDates?: boolean;
   onClose: () => void;
 }) {
   const medplum = useMedplum();
@@ -36,6 +39,11 @@ export function LabResultModal({
   return (
     <Modal opened onClose={onClose} title={history[0]?.name} fullScreen={phone} size="lg">
       <Stack>
+        {allDates && (
+          <Text size="sm" c="dimmed">
+            This shows every date, not only the ones you chose.
+          </Text>
+        )}
         {chart && (
           <div>
             <TrendChart

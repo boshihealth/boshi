@@ -1,6 +1,7 @@
 import { Button, Menu, Stack, Title } from '@mantine/core';
 import { IconChevronDown, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { DateRangeFilter } from '../../components/DateRangeFilter.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
 import { LabsSection } from '../../logs/LabsSection.tsx';
@@ -12,6 +13,7 @@ import {
   storePreferredUnit,
   type MeasurementType,
 } from '../../logs/measurements.ts';
+import { ANY_TIME, dateRangeOf } from '../../member/date-filter.ts';
 import { useCurrentMember } from '../../members/MemberRoute.tsx';
 
 /** One member's lab results, and their measurements over time (weight for now). */
@@ -22,6 +24,14 @@ export function LogsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   // Units picked on this page; anything not picked yet uses this device's saved preference.
   const [units, setUnits] = useState<Record<string, string>>({});
+
+  // Back to any time for another member, like the search and what is open below.
+  const [filter, setFilter] = useState({ patientId, dates: ANY_TIME });
+  const filterDates = filter.patientId === patientId ? filter.dates : ANY_TIME;
+  const dates = dateRangeOf(filterDates);
+  const clearDates = () => {
+    setFilter({ patientId, dates: ANY_TIME });
+  };
 
   return (
     <Stack gap="xl">
@@ -55,9 +65,15 @@ export function LogsPage() {
           </Menu>
         }
       />
+      <DateRangeFilter
+        value={filterDates}
+        onChange={(chosen) => {
+          setFilter({ patientId, dates: chosen });
+        }}
+      />
       <Stack component="section" aria-label="Labs">
         <Title order={2}>Labs</Title>
-        <LabsSection key={patientId} memberId={patientId} />
+        <LabsSection key={patientId} memberId={patientId} dates={dates} onClearDates={clearDates} />
       </Stack>
       <Stack component="section" aria-label="Logs">
         <Title order={2}>Logs</Title>
@@ -67,6 +83,8 @@ export function LogsPage() {
             type={t}
             patientId={patientId}
             refreshKey={refreshKey}
+            dates={dates}
+            onClearDates={clearDates}
             unit={units[t.id] ?? readPreferredUnit(t)}
             onUnitChange={(u) => {
               storePreferredUnit(t, u);

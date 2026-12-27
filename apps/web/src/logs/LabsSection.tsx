@@ -12,6 +12,8 @@ import {
 } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
+import { DateFilterNotice } from '../components/DateRangeFilter.tsx';
+import { filterByDate, type DateRange } from '../member/date-filter.ts';
 import { formatRecordDate } from '../member/records.ts';
 import { surfaces } from '../theme.ts';
 import { LabResultModal } from './LabResultModal.tsx';
@@ -23,7 +25,16 @@ import { useLabs } from './useLabs.ts';
 const PAGE = 10;
 
 /** One member's lab results, by report, newest first. Mount with a `key` per member. */
-export function LabsSection({ memberId }: { memberId: string }) {
+export function LabsSection({
+  memberId,
+  dates,
+  onClearDates,
+}: {
+  memberId: string;
+  /** Only reports from these days. A single test over time still shows all of its results. */
+  dates?: DateRange | undefined;
+  onClearDates: () => void;
+}) {
   const labs = useLabs(memberId);
   const panels = useMemo(
     () => (labs.status === 'ready' ? labPanels(labs.reports, labs.observations) : []),
@@ -57,9 +68,9 @@ export function LabsSection({ memberId }: { memberId: string }) {
   }
 
   const searching = query.trim() !== '';
-  const found = searchPanels(panels, query);
+  const { shown: found, undated } = filterByDate(searchPanels(panels, query), dates, (p) => p.date);
   const shown = found.slice(0, limit);
-  const newest = panels[0]?.id;
+  const newest = found[0]?.id;
   // A search opens what it finds, so the matching tests show right away.
   const open = searching ? shown.map((p) => p.id) : (opened ?? (newest ? [newest] : []));
 
@@ -90,7 +101,25 @@ export function LabsSection({ memberId }: { memberId: string }) {
           }
         />
       )}
-      {found.length === 0 && <Text c="dimmed">No lab results match "{query.trim()}".</Text>}
+      {dates ? (
+        <DateFilterNotice
+          empty={
+            found.length > 0
+              ? undefined
+              : searching
+                ? `No lab results match "${query.trim()}" and these dates.`
+                : 'No lab results match these dates.'
+          }
+          undated={
+            undated > 0
+              ? `${String(undated)} lab ${undated === 1 ? 'report' : 'reports'}`
+              : undefined
+          }
+          onClear={onClearDates}
+        />
+      ) : (
+        found.length === 0 && <Text c="dimmed">No lab results match "{query.trim()}".</Text>
+      )}
       <Accordion
         multiple
         variant="separated"
@@ -148,6 +177,7 @@ export function LabsSection({ memberId }: { memberId: string }) {
       {test !== undefined && (
         <LabResultModal
           history={testHistory(panels, test)}
+          allDates={dates !== undefined}
           onClose={() => {
             setTest(undefined);
           }}

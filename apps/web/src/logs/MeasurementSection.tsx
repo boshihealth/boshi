@@ -20,7 +20,10 @@ import { IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useFreshKey } from '../components/keep-fresh.ts';
 import { ConfirmRemoveModal } from '../components/ConfirmRemoveModal.tsx';
-import { formatDayTime } from '../home/dates.ts';
+import { DateFilterNotice } from '../components/DateRangeFilter.tsx';
+import { formatDayTime, parseDateString } from '../home/dates.ts';
+import { filterByDate, type DateRange } from '../member/date-filter.ts';
+import { readAll } from '../member/read-all.ts';
 import { LogMeasurementModal } from './LogMeasurementModal.tsx';
 import {
   describeChange,
@@ -41,10 +44,24 @@ interface MeasurementSectionProps {
   patientId: string;
   /** Changes when something was logged elsewhere on the page, to reload. */
   refreshKey: number;
+  /** Only entries from these days, in place of the chart's own time range. */
+  dates?: DateRange | undefined;
+  onClearDates: () => void;
   onLog: () => void;
   /** The unit to show values in (UCUM code), and a way to change it. */
   unit: string;
   onUnitChange: (unit: string) => void;
+}
+
+/** The chart's start and end for the chosen dates, never past now. An open start is the first entry. */
+function chartSpan(dates: DateRange, now: number): { from?: number; to: number } {
+  const from = dates.from ? parseDateString(dates.from)?.getTime() : undefined;
+  const lastDay = dates.to ? parseDateString(dates.to) : undefined;
+  lastDay?.setHours(23, 59, 59);
+  return {
+    ...(from === undefined ? {} : { from }),
+    to: Math.min(lastDay?.getTime() ?? now, now),
+  };
 }
 
 /** One measurement type on the Logs tab: its trend chart and the list of entries. */
@@ -52,6 +69,8 @@ export function MeasurementSection({
   type,
   patientId,
   refreshKey,
+  dates,
+  onClearDates,
   onLog,
   unit,
   onUnitChange,
@@ -70,8 +89,7 @@ export function MeasurementSection({
 
   useEffect(() => {
     let cancelled = false;
-    medplum
-      .searchResources('Observation', measurementSearch(type, patientId), { cache: 'no-cache' })
+    readAll(medplum, 'Observation', measurementSearch(type, patientId))
       .then((results) => {
         if (!cancelled) {
           setError(undefined);
@@ -99,12 +117,14 @@ export function MeasurementSection({
   }
 
   const unitLabel = unitOf(type, unit)?.label ?? unit;
-  const all = toPoints(type, observations, unit);
-  const shown = pointsInRange(all, range, now);
+  const every = toPoints(type, observations, unit);
+  // Entries without a date never get here, so none are hidden for it.
+  const all = filterByDate(every, dates, (p) => new Date(p.time).toISOString()).shown;
+  const shown = dates ? all : pointsInRange(all, range, now);
   const rangeInfo = RANGES.find((r) => r.value === range);
   const latest = all.at(-1);
 
-  if (all.length === 0) {
+  if (every.length === 0) {
     return (
       <Card>
         <Stack align="flex-start" gap="sm">
@@ -116,6 +136,20 @@ export function MeasurementSection({
           <Button leftSection={<IconPlus size={18} />} onClick={onLog}>
             {type.actionLabel}
           </Button>
+        </Stack>
+      </Card>
+    );
+  }
+
+  if (all.length === 0) {
+    return (
+      <Card>
+        <Stack align="flex-start" gap="sm">
+          <Title order={3}>{type.label}</Title>
+          <DateFilterNotice
+            empty={`No ${type.label.toLowerCase()} entries match these dates.`}
+            onClear={onClearDates}
+          />
         </Stack>
       </Card>
     );
@@ -145,17 +179,20 @@ export function MeasurementSection({
   const describe = (p: MeasurementPoint) =>
     `${p.value.toFixed(type.decimals)} ${unitLabel}, ${formatDayTime(new Date(p.time))}`;
 
+  const over = dates
+    ? 'these dates'
+    : range === 'all'
+      ? 'all time'
+      : `the last ${rangeInfo?.label ?? ''}`;
   const changeText =
     shown.length >= 2
-      ? describeChange(
-          shown,
-          unitLabel,
-          type.decimals,
-          range === 'all' ? 'all time' : `the last ${rangeInfo?.label ?? ''}`,
-        )
-      : shown.length === 1
-        ? `1 entry in the last ${rangeInfo?.label ?? ''}`
-        : `No entries in the last ${rangeInfo?.label ?? ''}`;
+      ? describeChange(shown, unitLabel, type.decimals, over)
+      : `${shown.length === 1 ? '1 entry' : 'No entries'} in ${over}`;
+  const chart = dates
+    ? chartSpan(dates, now)
+    : rangeInfo?.days
+      ? { from: now - rangeInfo.days * 86400000, to: now }
+      : {};
 
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
@@ -171,7 +208,7 @@ export function MeasurementSection({
                   {latest.value.toFixed(type.decimals)}
                 </Text>
                 <Text size="sm" c="dimmed">
-                  {unitLabel} · latest
+                  {unitLabel} · {dates ? 'latest in these dates' : 'latest'}
                 </Text>
               </Group>
             )}
@@ -189,18 +226,20 @@ export function MeasurementSection({
             />
           )}
         </Group>
-        <SegmentedControl
-          aria-label="Time range"
-          mt="md"
-          size="xs"
-          radius="xl"
-          fullWidth
-          data={RANGES.map((r) => ({ value: r.value, label: r.label }))}
-          value={range}
-          onChange={(v) => {
-            setRange(v as RangeValue);
-          }}
-        />
+        {!dates && (
+          <SegmentedControl
+            aria-label="Time range"
+            mt="md"
+            size="xs"
+            radius="xl"
+            fullWidth
+            data={RANGES.map((r) => ({ value: r.value, label: r.label }))}
+            value={range}
+            onChange={(v) => {
+              setRange(v as RangeValue);
+            }}
+          />
+        )}
         <Card.Section inheritPadding mt="md">
           {shown.length > 0 ? (
             <TrendChart
@@ -208,8 +247,7 @@ export function MeasurementSection({
               unitLabel={unitLabel}
               decimals={type.decimals}
               color="var(--mantine-color-bark-7)"
-              from={rangeInfo?.days ? now - rangeInfo.days * 86400000 : undefined}
-              to={range === 'all' ? undefined : now}
+              {...chart}
             />
           ) : (
             <Text c="dimmed" size="sm" py="xl" ta="center">
@@ -225,7 +263,7 @@ export function MeasurementSection({
       <Card p={0}>
         <Group justify="space-between" px="lg" pt="lg" pb="sm">
           <Text size="sm" fw={600}>
-            All entries
+            {dates ? 'Entries in these dates' : 'All entries'}
           </Text>
           <Badge color="gray" variant="light">
             {all.length}
