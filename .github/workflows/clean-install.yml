@@ -1,0 +1,96 @@
+name: Clean install
+
+# Installs Boshi on an empty machine the way deploy/README.md says, sets up a made-up household in a
+# browser, and checks that it survives a restart and a restore. Weekly too, because what it
+# downloads can change without us.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['website/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['website/**', '**/*.md']
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install, set up, restart, back up, restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # A test is not a household: nothing is sent, and GitHub isn't asked for updates.
+      BOSHI_USAGE_DATA: 'off'
+      BOSHI_UPDATE_CHECK: 'off'
+      BOSHI_TEST_URL: http://localhost:8105
+      BOSHI_TEST_EMAIL: jane@example.test
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v7
+
+      # --- As in Quick start.
+      - name: Make the settings
+        run: echo "$BOSHI_TEST_EMAIL" | ./scripts/generate-env.sh
+      - name: Start Boshi
+        run: docker compose up -d --build --wait --wait-timeout 900
+
+      # --- As its first family would.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Get the browser test ready
+        run: |
+          npm ci --prefix .. --ignore-scripts --no-audit --no-fund
+          password="$(sed -n 's/^BOSHI_ADMIN_PASSWORD=//p' .env)"
+          echo "::add-mask::$password"
+          echo "BOSHI_TEST_PASSWORD=$password" >>"$GITHUB_ENV"
+          echo "BOSHI_TEST_SHOTS=$RUNNER_TEMP" >>"$GITHUB_ENV"
+      - name: Set up a household
+        run: node test/first-run.ts setup
+
+      - name: Restart, and find everything again
+        run: |
+          docker compose down
+          docker compose up -d --wait --wait-timeout 300
+          node test/first-run.ts check
+
+      - name: Make an encrypted backup
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          # Enter: have a passphrase made. "script" gives it the terminal it asks for. Its output has
+          # the passphrase in it, so it isn't shown.
+          # shellcheck disable=SC2016 # the inner bash fills in the folder
+          (sleep 5; echo; sleep 20) |
+            script -qec 'bash scripts/backup.sh "$RUNNER_TEMP/encrypted"' /dev/null >/dev/null
+          ls "$RUNNER_TEMP"/encrypted/*/database.dump.age
+
+      - name: Lose everything, and restore
+        run: |
+          bash scripts/backup.sh "$RUNNER_TEMP/plain" --not-encrypted
+          docker compose down -v
+          mv .env "$RUNNER_TEMP/old-settings" # like a new computer: settings come from the backup
+          echo restore | bash scripts/restore.sh "$RUNNER_TEMP"/plain/* --skip-backup
+          docker compose up -d --wait --wait-timeout 300
+          node test/first-run.ts check
+
+      - name: What went wrong
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 100
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: ignore

@@ -30,6 +30,7 @@
     "eslint-config-prettier": "10.2.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.1",
+    "playwright-core": "1.66.1",
     "prettier": "3.10.3",
     "turbo": "2.11.17",
     "typescript": "6.0.3",

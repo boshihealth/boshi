@@ -21,7 +21,7 @@ One household, every member as a patient. Bring records in from patient portals,
 ## What doesn't yet
 
 - **Real patient portals:** built, but not tried with a real hospital. Only portals that use Epic's MyChart are supported.
-- **Easy updates:** there are no releases yet, and no update command
+- **Releases:** there are none yet. Once there are, `./boshi update` moves you to the newest one
 - **Not started:** offline use, the mobile app, and summaries from wearables
 
 ## Try it
