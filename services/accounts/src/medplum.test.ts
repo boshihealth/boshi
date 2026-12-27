@@ -113,6 +113,8 @@ describe('readConfig', () => {
       webOrigin: 'https://boshi.example',
       dataDir: './data',
       usageData: true,
+      updateCheck: true,
+      releasesUrl: 'https://api.github.com/repos/boshihealth/boshi/releases',
       host: '127.0.0.1',
       port: 8104,
     });
@@ -122,6 +124,7 @@ describe('readConfig', () => {
     const usageData = (value: string) => readConfig({ ...env, BOSHI_USAGE_DATA: value }).usageData;
     expect(['on', '', 'TRUE'].map(usageData)).toEqual([true, true, true]);
     expect(['off', 'false', 'no', '0', 'of'].map(usageData)).toEqual(Array(5).fill(false));
+    expect(readConfig({ ...env, BOSHI_UPDATE_CHECK: 'off' }).updateCheck).toBe(false);
   });
 
   it('names what is missing, without echoing secrets', () => {

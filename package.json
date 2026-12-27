@@ -1,5 +1,6 @@
 {
   "name": "boshi",
+  "version": "0.0.0",
   "private": true,
   "description": "Boshi Health: an open-source, FHIR-first family health record, built on Medplum.",
   "license": "Apache-2.0",
@@ -15,8 +16,8 @@
   ],
   "scripts": {
     "build": "turbo run build",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
+    "typecheck": "turbo run typecheck && tsc -p deploy",
+    "test": "turbo run test && vitest run --dir deploy",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

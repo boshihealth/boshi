@@ -13,6 +13,7 @@ import {
 import { authorizeSelf, myHouseholds, runsServer, syncMyDetails } from './linked.ts';
 import { MedplumError } from './medplum.ts';
 import { RateLimiter } from './rate-limit.ts';
+import type { UpdateCheck } from './updates.ts';
 import type { Usage } from './usage.ts';
 
 export const BASE_PATH = '/api/accounts';
@@ -20,6 +21,7 @@ const MAX_BODY_BYTES = 16 * 1024;
 
 export interface ServerOptions extends Context {
   usage: Usage;
+  updates: UpdateCheck;
   /** Every request, per client address (keeps bad-token guessing slow). */
   requestLimiter?: RateLimiter;
   /** Links and invites, per admin. */
@@ -104,6 +106,28 @@ const routes: Route[] = [
     handler: async (ctx, req) => {
       const caller = await authorizeCaller(ctx.api, bearerToken(req));
       return { status: 200, body: await ctx.usage.status(caller.householdId) };
+    },
+  },
+  {
+    // Whether there is a newer Boshi, from the last look. Never asks GitHub itself.
+    method: 'GET',
+    pattern: /^\/updates$/,
+    name: 'GET /updates',
+    write: false,
+    handler: async (ctx, req) => {
+      await authorizeCaller(ctx.api, bearerToken(req));
+      return { status: 200, body: await ctx.updates.status() };
+    },
+  },
+  {
+    // Check for updates, in Settings.
+    method: 'POST',
+    pattern: /^\/updates\/check$/,
+    name: 'POST /updates/check',
+    write: true,
+    handler: async (ctx, req) => {
+      await authorizeCaller(ctx.api, bearerToken(req));
+      return { status: 200, body: await ctx.updates.checkNow() };
     },
   },
   {

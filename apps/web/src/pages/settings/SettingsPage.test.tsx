@@ -4,9 +4,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test-utils.tsx';
+import { ImportExportPage } from './ImportExportPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
+import { UpdatesPage } from './UpdatesPage.tsx';
 
-// People, patient portals, and export and import, are built and tested separately.
+// People and patient portals are built and tested separately.
 vi.mock('./PeopleSettings.tsx', () => ({ PeopleSettings: () => <h3>People</h3> }));
 vi.mock('./BackupSettings.tsx', () => ({ BackupSettings: () => <h3>Backup</h3> }));
 vi.mock('./PatientPortals.tsx', () => ({ PatientPortals: () => <h3>Patient portals</h3> }));
@@ -33,9 +35,6 @@ describe('SettingsPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'What is never sent' }));
     expect(await screen.findByText('Health information of any kind')).toBeDefined();
     expect(await screen.findByText('5.3.1')).toBeDefined();
-    expect(screen.getByRole('link', { name: 'Open-source licences' }).getAttribute('href')).toBe(
-      '/licenses.txt',
-    );
   });
 
   it('lets an admin rename the household', async () => {
@@ -69,5 +68,27 @@ describe('SettingsPage', () => {
     expect(screen.getByText('Only a household admin can rename the household.')).toBeDefined();
     const toggle = await screen.findByRole('switch', { name: /Send anonymous usage data/ });
     expect((toggle as HTMLInputElement).disabled).toBe(true);
+  });
+});
+
+describe('ImportExportPage', () => {
+  it('has records for everyone, and backups for admins', () => {
+    const page = renderWithProviders(<ImportExportPage />);
+    expect(screen.getByRole('heading', { name: 'Export and import' })).toBeDefined();
+    expect(screen.queryByRole('heading', { name: 'Backup' })).toBeNull();
+    page.unmount();
+    renderWithProviders(<ImportExportPage />, { medplum: adminClient() });
+    expect(screen.getByRole('heading', { name: 'Backup' })).toBeDefined();
+  });
+});
+
+describe('UpdatesPage', () => {
+  it('shows everyone the versions and licences', async () => {
+    renderWithProviders(<UpdatesPage />);
+    expect(await screen.findByText('5.3.1')).toBeDefined();
+    expect(screen.getByText('A household admin can check for updates here.')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Open-source licences' }).getAttribute('href')).toBe(
+      '/licenses.txt',
+    );
   });
 });

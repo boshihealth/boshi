@@ -200,6 +200,8 @@ services:
       BOSHI_ACCOUNTS_DATA_DIR: /data
       # Anonymous usage data (see README.md). "off" turns it off for every household here.
       BOSHI_USAGE_DATA: ${BOSHI_USAGE_DATA:-on}
+      # Asks GitHub about once a day for a newer Boshi (see README.md). "off" turns that off.
+      BOSHI_UPDATE_CHECK: ${BOSHI_UPDATE_CHECK:-on}
     volumes:
       - accounts-data:/data
     read_only: true
@@ -264,7 +266,7 @@ services:
       start_period: 10s
 
   # Boshi's backup service (services/backup): makes an encrypted backup when the person who runs the
-  # server asks for one in Settings, and keeps it for an hour to be downloaded. It can read
+  # server asks for one under Import & Export, and keeps it for an hour to be downloaded. It can read
   # everything Boshi keeps, .env included, so it has no port on this computer (only `web` reaches
   # it) and never writes anything unencrypted. All it can change is backup-key/, where it sets the
   # backup passphrase; it doesn't keep or log the passphrase itself.
@@ -356,7 +358,8 @@ services:
 volumes:
   postgres-data:
   binary-data:
-  # Usage counts waiting for their daily summary. Nothing in it needs keeping.
+  # Usage counts waiting for their daily summary, and the last look for a newer Boshi. Nothing in
+  # it needs keeping.
   accounts-data:
   # Encrypted portal tokens. Useless without BOSHI_CONNECTOR_KEY, so back up .env as well.
   connector-data:

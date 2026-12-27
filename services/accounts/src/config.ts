@@ -14,6 +14,10 @@ export interface Config {
   dataDir: string;
   /** BOSHI_USAGE_DATA: whether households on this server may send anonymous usage data. */
   usageData: boolean;
+  /** BOSHI_UPDATE_CHECK: whether to ask GitHub about once a day for a newer Boshi. */
+  updateCheck: boolean;
+  /** GitHub's list of Boshi's releases. Only tests change it. */
+  releasesUrl: string;
   host: string;
   port: number;
 }
@@ -42,6 +46,13 @@ export function readConfig(env: Record<string, string | undefined>): Config {
       .origin,
     dataDir: env.BOSHI_ACCOUNTS_DATA_DIR?.trim() ? env.BOSHI_ACCOUNTS_DATA_DIR.trim() : './data',
     usageData: isOn(env.BOSHI_USAGE_DATA),
+    updateCheck: isOn(env.BOSHI_UPDATE_CHECK),
+    releasesUrl: parseHttpUrl(
+      'BOSHI_RELEASES_URL',
+      env.BOSHI_RELEASES_URL?.trim()
+        ? env.BOSHI_RELEASES_URL.trim()
+        : 'https://api.github.com/repos/boshihealth/boshi/releases',
+    ).href,
     host: env.BOSHI_ACCOUNTS_HOST?.trim() ? env.BOSHI_ACCOUNTS_HOST.trim() : '127.0.0.1',
     port,
   };

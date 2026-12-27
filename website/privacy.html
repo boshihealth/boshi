@@ -18,7 +18,7 @@
     </header>
     <main>
       <h1>Privacy</h1>
-      <p class="muted">Last updated: December 26, 2026</p>
+      <p class="muted">Last updated: December 27, 2026</p>
       <div class="summary">
         <p>
           <strong>In short:</strong> your records stay on the server your household uses. The Boshi
@@ -86,6 +86,20 @@
           <strong>Links.</strong> Opening a website link in a document takes you to that website.
         </li>
         <li><strong>Exports and downloads.</strong> You decide where those files go.</li>
+        <li>
+          <strong>Choosing a password.</strong> When someone chooses a password, Medplum, which
+          keeps your records and sign-ins, checks whether it has leaked before. It sends the first
+          five characters of a scrambled form (a “hash”) of the password to Have I Been Pwned, a
+          service that collects leaked passwords. The password itself is never sent.
+        </li>
+        <li>
+          <strong>Checking for updates.</strong> About once a day, and when an admin asks, your
+          server asks GitHub, the vendor that publishes our new versions, whether there is a newer
+          Boshi. Updating also downloads the new version from there and from the other vendors that
+          host its parts, such as Docker. As with any internet request, they see your home’s
+          internet address. Nothing about your household or your records is sent. Whoever runs the
+          server can turn the daily check off.
+        </li>
         <li>
           <strong>Usage data.</strong> A short anonymous summary, unless it’s turned off. The next
           section says what is in it.

@@ -1,0 +1,10 @@
+# The Medplum versions `boshi update` goes through, oldest first: the last patch of every minor
+# version since Boshi's first release. Medplum can't skip a minor version, and each has to finish
+# moving its data before the next one starts.
+#
+# When compose.yaml moves to a new Medplum version:
+#   - same minor version: change the last line here to it
+#   - new minor version: first set the last line to that minor version's final patch, then add a
+#     line for every minor version up to the new one
+# Never remove a line. The last one must match compose.yaml (deploy/scripts/update.test.ts checks).
+5.3.1

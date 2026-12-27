@@ -13,7 +13,7 @@ export function ExportImport() {
   };
   return (
     <SettingsSection
-      title="Export and import"
+      title="Health records"
       description="Download health records as a file you can keep or take to another app, or add records from one."
     >
       <Group gap="sm">

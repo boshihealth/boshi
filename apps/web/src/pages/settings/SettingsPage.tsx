@@ -2,8 +2,6 @@ import { Stack, Text, Title } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { canChangeSettings } from '../../settings/household.ts';
 import { AboutServer } from './AboutServer.tsx';
-import { BackupSettings } from './BackupSettings.tsx';
-import { ExportImport } from './ExportImport.tsx';
 import { HouseholdSettings } from './HouseholdSettings.tsx';
 import { MyHouseholds } from './MyHouseholds.tsx';
 import { PatientPortals } from './PatientPortals.tsx';
@@ -11,7 +9,7 @@ import { PeopleSettings } from './PeopleSettings.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 import { UsageDataSettings } from './UsageDataSettings.tsx';
 
-/** Every setting in one place (ADR-016). Only household admins can change things. */
+/** The household's settings in one place (ADR-016). Only household admins can change things. */
 export function SettingsPage() {
   const medplum = useMedplum();
   const canEdit = canChangeSettings(medplum);
@@ -29,8 +27,6 @@ export function SettingsPage() {
         <PeopleSettings />
       </SettingsSection>
       {canEdit && <PatientPortals />}
-      <ExportImport />
-      {canEdit && <BackupSettings />}
       <UsageDataSettings canEdit={canEdit} />
       <AboutServer />
     </Stack>

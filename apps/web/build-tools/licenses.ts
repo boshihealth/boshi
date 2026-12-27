@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
-/** The served path, linked from Settings → About this server. */
+/** The served path, linked from the Updates page. */
 export const LICENSES_FILE = 'licenses.txt';
 
 export interface BundledPackage {

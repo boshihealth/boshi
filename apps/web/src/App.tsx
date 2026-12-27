@@ -11,7 +11,9 @@ import { CareTeamPage } from './pages/care-team/CareTeamPage.tsx';
 import { DocumentsPage } from './pages/documents/DocumentsPage.tsx';
 import { LogsPage } from './pages/logs/LogsPage.tsx';
 import { SummaryPage } from './pages/summary/SummaryPage.tsx';
+import { ImportExportPage } from './pages/settings/ImportExportPage.tsx';
 import { SettingsPage } from './pages/settings/SettingsPage.tsx';
+import { UpdatesPage } from './pages/settings/UpdatesPage.tsx';
 import { SetupPage } from './pages/SetupPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 
@@ -64,6 +66,8 @@ export function App() {
           <Route path="care-team" element={<CareTeamPage />} />
         </Route>
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="import-export" element={<ImportExportPage />} />
+        <Route path="updates" element={<UpdatesPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -5,6 +5,8 @@ FROM node:26.15.1-slim
 
 ENV NODE_ENV=production
 WORKDIR /app
+# Boshi's version is in the root package.json.
+COPY package.json ./
 COPY packages/fhir-model/package.json packages/fhir-model/
 COPY packages/fhir-model/src packages/fhir-model/src
 COPY packages/usage/package.json packages/usage/

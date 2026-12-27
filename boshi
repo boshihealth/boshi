@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Runs Boshi's maintenance commands:  ./boshi update   (add --check to only look)
+# To type just "boshi" from any folder, link it once (see Upgrading in deploy/README.md).
+set -euo pipefail
+
+self="$(readlink -f "${BASH_SOURCE[0]}")" # follows that link back here
+case "${1:-}" in
+  update)
+    shift
+    exec bash "$(dirname "$self")/deploy/scripts/update.sh" "$@"
+    ;;
+  *)
+    echo "Usage: ./boshi update [version] [--check] [--backup-to <folder>] [--yes]" >&2
+    exit 2
+    ;;
+esac

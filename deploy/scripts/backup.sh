@@ -81,7 +81,7 @@ TEXT
   # asks for a passphrase again instead of being made with halves that don't fit.
   echo "# locked.age $(sum_of "$new/locked.age")" >>"$new/public.txt"
   # Earlier backups hold their own copy of the earlier key, so it isn't needed here any more. The
-  # folder itself stays: Boshi's backup service (Settings → Backup) has it open.
+  # folder itself stays: Boshi's backup service (Import & Export → Backup) has it open.
   mkdir -p "$key_dir"
   mv -f "$new/locked.age" "$key_dir/locked.age"
   mv -f "$new/public.txt" "$key_dir/public.txt"

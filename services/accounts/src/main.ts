@@ -1,9 +1,11 @@
 // Boshi accounts service: invite links, re-sent invites and admin password resets.
 // Settings come from the environment (see deploy/compose.yaml and deploy/README.md).
-import packageJson from '../package.json' with { type: 'json' };
+// Boshi's version, shared with the web app and the release tag.
+import packageJson from '../../../package.json' with { type: 'json' };
 import { ConfigError, readConfig } from './config.ts';
 import { HttpMedplum } from './medplum.ts';
 import { BASE_PATH, createAccountsServer } from './server.ts';
+import { UpdateCheck } from './updates.ts';
 import { Usage } from './usage.ts';
 
 let config;
@@ -35,8 +37,17 @@ const usage = new Usage({
   log,
 });
 
+const updates = new UpdateCheck({
+  dataDir: config.dataDir,
+  enabled: config.updateCheck,
+  currentVersion: packageJson.version,
+  releasesUrl: config.releasesUrl,
+  log,
+});
+
 const server = createAccountsServer({
   api,
+  updates,
   usage,
   webOrigin: config.webOrigin,
   log,
@@ -57,6 +68,15 @@ const sendUsage = () => {
 };
 setTimeout(sendUsage, 60_000).unref();
 setInterval(sendUsage, 30 * 60_000).unref();
+
+// Looks once a day for a newer release. Asked every hour, so a failed look is tried again the same day.
+const lookForUpdate = () => {
+  updates.checkDue().catch(() => {
+    log('update check: could not be read or saved');
+  });
+};
+setTimeout(lookForUpdate, 90_000).unref();
+setInterval(lookForUpdate, 60 * 60_000).unref();
 
 const stop = () => {
   server.close(() => process.exit(0));

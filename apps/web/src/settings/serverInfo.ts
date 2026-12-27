@@ -1,8 +1,8 @@
 import type { MedplumClient } from '@medplum/core';
 import type { CapabilityStatement } from '@medplum/fhirtypes';
-import packageJson from '../../package.json' with { type: 'json' };
+import packageJson from '../../../../package.json' with { type: 'json' };
 
-/** This web app's version, from apps/web/package.json. */
+/** Boshi's version, from the root package.json: also the release's tag, and what the server reports. */
 export const BOSHI_WEB_VERSION: string = packageJson.version;
 
 /**

@@ -71,7 +71,7 @@ flowchart TB
 - **One address:** browsers only need `web`, so there is one address to put behind HTTPS or a VPN.
 - **Portal tokens** are encrypted and kept apart from the records.
 - **Portal plugins never get a Medplum login.** A plugin returns what it read, and the connector checks each record before saving it.
-- **What leaves the server:** requests to the portals you connect, when you ask and every night; a daily [usage summary](#usage-data) unless it's off; and, when someone sets a password, the first five characters of its hash, which Medplum checks against Have I Been Pwned.
+- **What leaves the server:** requests to the portals you connect, when you ask and every night; a daily [usage summary](#usage-data) unless it's off; a daily [check for a newer version](deploy/README.md#update-notice) on GitHub, unless it's off; and, when someone sets a password, the first five characters of its hash, which Medplum checks against Have I Been Pwned.
 
 ## Repository layout
 

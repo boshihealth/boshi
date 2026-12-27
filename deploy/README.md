@@ -72,7 +72,7 @@ Any reverse proxy with a certificate works, such as [Caddy](https://caddyserver.
 - **Medplum's public address is the web app's.** Medplum's `MEDPLUM_BASE_URL` is `BOSHI_WEB_ORIGIN`, so the links it makes (signed file links, sign-in) come back through the web app. Changing `BOSHI_WEB_ORIGIN` needs `docker compose up -d`; anyone signed in signs in again. Port 8103 stays open on this computer for Boshi's own services and the admin app (`BOSHI_SERVER_ORIGIN`).
 - **Medplum's own links** (password resets, the "sign in here" line in Medplum invite emails) also open the web app: Medplum's `appBaseUrl` is `BOSHI_WEB_ORIGIN`.
 - **Security headers:** a Content-Security-Policy that allows only the app's own address, no framing, no Referer (links carry one-time secrets), and no sniffing of file types. Its log keeps no query strings, no set-password secrets and no client addresses.
-- **Licences:** the open-source licences of everything bundled into the app are at `/licenses.txt`, linked from **Settings → About this server**.
+- **Licences:** the open-source licences of everything bundled into the app are at `/licenses.txt`, linked from **Updates** in the settings (cog) menu.
 - **Development:** `npm run dev` in `apps/web` still works on port 5173 and forwards the same paths, so it too needs only its own address. Documents open through the `web` service's address, so keep `web` running.
 
 ## First-run setup
@@ -87,6 +87,7 @@ That login only exists if Medplum first started without `BOSHI_ADMIN_EMAIL` and 
 
 - Invite links work for **7 days**; a new-password link for **24 hours**. Making a new link stops the earlier ones working. Links can be used once.
 - It is the only Boshi service that uses the super-admin client (`BOSHI_SETUP_CLIENT_ID` / `BOSHI_SETUP_CLIENT_SECRET`), because Medplum doesn't let a household admin make links for logins that work across households. Browsers never see that client: they call the service with their own sign-in, and it checks with Medplum that they are an admin of that household, and that the person belongs to it. It won't make a link for a login that is also in a household the admin doesn't run.
+- When someone chooses a password, Medplum checks whether it has leaked before: it sends the first five characters of the password's SHA-1 hash to [Have I Been Pwned](https://haveibeenpwned.com/Passwords), never the password. That service sees your server's internet address. Medplum has no setting to turn this off, and without internet a new password can't be saved.
 - Links point at `BOSHI_WEB_ORIGIN`, the address family members open Boshi at (default `http://localhost:8105`, the `web` service). Set it in `.env` to the address your family's phones use. Links never take their address from the request.
 - It listens on `BOSHI_ACCOUNTS_PORT` (default 8104), on `BOSHI_BIND_ADDRESS` only. The web app calls it at `/api/accounts`: the `web` service forwards it there, and in development Vite's dev server does the same (set `BOSHI_ACCOUNTS_PORT` in your shell too if you changed it), so no extra SSH tunnel is needed.
 
@@ -144,7 +145,44 @@ Once a day, Boshi sends a short anonymous summary for each household, to help im
 
 ## Upgrading
 
-Don't change the image versions by hand: Medplum must be upgraded one minor version at a time, waiting for database migrations in between. New versions arrive as Boshi releases; a `boshi update` command will automate the steps. [Back up](#back-up) first.
+In Boshi's folder, on the computer that runs it:
+
+```sh
+./boshi update          # goes to the latest release; asks before it starts
+./boshi update --check  # only says whether there is one
+./boshi update 1.4.0    # goes to a release you choose
+```
+
+Boshi is off while it works, usually for several minutes. The command:
+
+1. finds the release on GitHub, and stops if Boshi's own files were changed here
+2. turns Boshi off and makes a [backup](#back-up) in `~/boshi-backups` (`--backup-to <folder>` for another place); if that fails, it starts Boshi again and stops
+3. gets the release's code, adds any new settings it needs to `.env`, and builds it
+4. takes Medplum through every minor version in between, waiting for each to finish moving its data
+5. starts Boshi and checks that every part is healthy
+
+It needs `git`, `curl` and [`age`](#back-up), no root (only the right to use Docker), and a copy of Boshi made with `git clone`. It leaves the code at the release itself, so git says "HEAD detached"; that's normal. Over SSH, run it in `tmux` or `screen`, so a dropped connection doesn't stop it.
+
+- **If it stops partway,** it says why. Run it again to carry on, without a second backup. It also prints the exact commands for going back to the version you had, with the backup.
+- **Don't change the image versions by hand.** Medplum can't skip a minor version, and its database can't go back to an earlier one. Going back always means restoring a backup.
+- **To type `boshi update` in any folder,** run this once in Boshi's folder. If the command isn't found afterwards, sign in again, or add `~/.local/bin` to your `PATH`.
+
+  ```sh
+  mkdir -p ~/.local/bin && ln -s "$PWD/boshi" ~/.local/bin/boshi
+  ```
+
+### Update notice
+
+About once a day the `accounts` service asks GitHub whether there is a newer release. If there is, household admins see a dot on the settings button, and what's new under **Updates** in its menu. **Check for updates** there asks right away. Phones and browsers never ask GitHub themselves.
+
+GitHub sees your server's internet address, as with any request. Nothing about your household or server is sent. To turn the check off, put `BOSHI_UPDATE_CHECK=off` in `.env`, then run `docker compose up -d`. `./boshi update` still asks GitHub when you run it.
+
+### For maintainers: making a release
+
+- Boshi's version is `version` in the root `package.json`. The web app, the usage summary and the update check all read it; the other `package.json` files stay at `0.0.0`. Set it with `npm version <number> --no-git-tag-version`, which updates the lockfile too.
+- The release's tag is `v` and that number, like `v1.4.0`, on a commit in `main`. `boshi update` refuses a tag that doesn't match. For a test version, tick **pre-release** on GitHub: nobody is told about it, but `./boshi update <version>` can go to it.
+- When Medplum's version changes, update `medplum-versions.txt` as it says inside.
+- `boshi update` can't move to a new major version of Postgres; it stops before changing anything.
 
 ## Your data
 
@@ -154,7 +192,7 @@ Three Docker volumes hold everything that matters: `boshi_postgres-data` (the he
 
 There are two ways. Both make the same kind of encrypted backup of everything, check that it can be read back, and leave Boshi running. Do it before every upgrade, and regularly in between.
 
-**In the web app:** **Settings → Backup** makes one and downloads it to the device you're on. It shows only for the person who set up this server, because a backup covers every household on it. The first time, it asks you to choose a passphrase, or makes one for you. That needs [HTTPS](#https), or a browser on the server itself. The script below uses the same passphrase.
+**In the web app:** **Import & Export**, in the settings (cog) menu, makes one and downloads it to the device you're on. It shows only for the person who set up this server, because a backup covers every household on it. The first time, it asks you to choose a passphrase, or makes one for you. That needs [HTTPS](#https), or a browser on the server itself. The script below uses the same passphrase.
 
 **On the server:**
 

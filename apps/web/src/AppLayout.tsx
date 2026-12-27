@@ -6,6 +6,7 @@ import {
   Box,
   Container,
   Group,
+  Indicator,
   Menu,
   NavLink,
   Stack,
@@ -16,6 +17,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useMedplum } from '@medplum/react-hooks';
 import {
   IconArrowsExchange,
+  IconArrowsUpDown,
   IconChartLine,
   IconCheck,
   IconChevronDown,
@@ -23,6 +25,7 @@ import {
   IconFolder,
   IconHome,
   IconLogout,
+  IconRefresh,
   IconSettings,
   IconStethoscope,
   IconUsers,
@@ -43,6 +46,8 @@ import {
   useMembers,
   type MemberTab,
 } from './members/MembersContext.tsx';
+import { BOSHI_WEB_VERSION } from './settings/serverInfo.ts';
+import { useUpdateStatus } from './settings/updates.ts';
 import { useUsageCounting } from './settings/usage.ts';
 import { surfaces } from './theme.ts';
 
@@ -81,6 +86,9 @@ export function AppLayout() {
   );
 }
 
+/** The pages in the cog menu: about the household or the server, not a person. */
+const COG_PAGES = ['/settings', '/import-export', '/updates'];
+
 /** What a visit to this page counts as. Moving between family members isn't a new visit. */
 const PAGE_FEATURES = {
   home: 'page.home',
@@ -95,7 +103,7 @@ function Shell() {
   const { pathname } = useLocation();
   const { tab } = useWhere();
   useUsageCounting(
-    tab ? PAGE_FEATURES[tab] : pathname === '/settings' ? 'page.settings' : undefined,
+    tab ? PAGE_FEATURES[tab] : COG_PAGES.includes(pathname) ? 'page.settings' : undefined,
   );
   const mobile = useMediaQuery('(max-width: 48em)');
   return (
@@ -294,14 +302,31 @@ function SettingsMenu() {
   // Offered to anyone this device knows is in more than one household.
   const [switching, setSwitching] = useState(false);
   const several = knownHouseholds(medplum).length > 1;
+  // Household admins only.
+  const status = useUpdateStatus();
+  const update = status?.newer !== undefined;
+  const version = status?.current ?? BOSHI_WEB_VERSION;
+  const updateText = status?.newer
+    ? `Version ${status.newer.version} is available`
+    : status?.enabled && status.checkedAt
+      ? `Up to date (${version})`
+      : `Version ${version}`;
   return (
     <>
       <Menu position="bottom-end" width={220} radius="lg" shadow="sm">
-        <Menu.Target>
-          <ActionIcon variant="default" size={40} radius="xl" aria-label="Settings and sign out">
-            <IconSettings size={20} />
-          </ActionIcon>
-        </Menu.Target>
+        {/* The dot sits on the round button's edge, for a newer Boshi (see Updates). */}
+        <Indicator disabled={!update} size={12} offset={5} withBorder>
+          <Menu.Target>
+            <ActionIcon
+              variant="default"
+              size={40}
+              radius="xl"
+              aria-label={`Settings and sign out${update ? '. An update is available' : ''}`}
+            >
+              <IconSettings size={20} />
+            </ActionIcon>
+          </Menu.Target>
+        </Indicator>
         <Menu.Dropdown>
           <Box px="sm" py={6}>
             <Text size="xs" c="dimmed" truncate>
@@ -324,6 +349,22 @@ function SettingsMenu() {
           >
             Settings
           </Menu.Item>
+          <Menu.Item
+            leftSection={<IconArrowsUpDown size={16} />}
+            onClick={() => void navigate('/import-export')}
+          >
+            Import & Export
+          </Menu.Item>
+          <Menu.Item
+            leftSection={<IconRefresh size={16} />}
+            onClick={() => void navigate('/updates')}
+          >
+            Updates{' '}
+            <Text size="xs" c={update ? 'plum.7' : 'dimmed'}>
+              {updateText}
+            </Text>
+          </Menu.Item>
+          <Menu.Divider />
           <Menu.Item
             leftSection={<IconLogout size={16} />}
             onClick={() => {

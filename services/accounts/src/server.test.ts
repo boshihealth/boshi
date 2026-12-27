@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeMedplum } from './fake-medplum.ts';
 import { RateLimiter } from './rate-limit.ts';
+import { UpdateCheck } from './updates.ts';
 import { Usage } from './usage.ts';
 import { createAccountsServer, type ServerOptions } from './server.ts';
 
@@ -50,6 +51,14 @@ async function start(options: Partial<ServerOptions> = {}) {
       dataDir: await mkdtemp(join(tmpdir(), 'boshi-usage-')),
       serverAllows: true,
       boshiVersion: '0.1.0',
+    }),
+    updates: new UpdateCheck({
+      dataDir: await mkdtemp(join(tmpdir(), 'boshi-updates-')),
+      enabled: true,
+      currentVersion: '0.1.0',
+      releasesUrl: 'http://releases.example',
+      fetch: () =>
+        Promise.resolve(Response.json([{ tag_name: 'v0.2.0', draft: false, prerelease: false }])),
     }),
     webOrigin: 'https://boshi.example',
     log: (line) => lines.push(line),
@@ -99,6 +108,16 @@ describe('accounts server', () => {
     expect(lines.join('\n')).not.toContain('ann-token');
     expect(lines.join('\n')).not.toContain(bob.id);
     expect(lines.some((l) => l.startsWith('POST /memberships/:id/password-reset 200 '))).toBe(true);
+  });
+
+  it('tells only admins about a newer release', async () => {
+    const { call } = await start();
+    expect((await call('/updates', { token: 'bob-token' })).status).toBe(403);
+    expect((await call('/updates/check', { method: 'POST', token: 'bob-token' })).status).toBe(403);
+    const before = (await (await call('/updates', { token: 'ann-token' })).json()) as object;
+    expect(before).toEqual({ enabled: true, current: '0.1.0', releases: [] });
+    const res = await call('/updates/check', { method: 'POST', token: 'ann-token' });
+    expect(await res.json()).toMatchObject({ current: '0.1.0', newer: { version: '0.2.0' } });
   });
 
   it('turns bad input into plain messages', async () => {
