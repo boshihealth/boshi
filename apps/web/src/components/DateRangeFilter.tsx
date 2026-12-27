@@ -1,6 +1,6 @@
 import { Button, Group, Select, Stack, Text } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
-import { IconCalendar } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import { parseTypedDate } from '../household.ts';
 import {
   DATE_PRESETS,
@@ -13,9 +13,12 @@ import {
 export function DateRangeFilter({
   value,
   onChange,
+  children,
 }: {
   value: DateFilter;
   onChange: (filter: DateFilter) => void;
+  /** Another filter, to put before this one in the same row. */
+  children?: ReactNode;
 }) {
   const problem = dateFilterProblem(value);
   const end = (key: 'from' | 'to', label: string) => (
@@ -32,19 +35,21 @@ export function DateRangeFilter({
     />
   );
   return (
-    <Stack gap="xs" w="100%" maw={480}>
-      <Select
-        aria-label="Filter by date"
-        leftSection={<IconCalendar size={18} />}
-        radius="xl"
-        size="md"
-        allowDeselect={false}
-        data={DATE_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
-        value={value.preset}
-        onChange={(preset) => {
-          onChange({ ...value, preset: preset as DatePreset });
-        }}
-      />
+    <Stack gap="sm">
+      <Group grow gap="sm" wrap="nowrap">
+        {children}
+        <Select
+          aria-label="Filter by date"
+          radius="xl"
+          size="md"
+          allowDeselect={false}
+          data={DATE_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
+          value={value.preset}
+          onChange={(preset) => {
+            onChange({ ...value, preset: preset as DatePreset });
+          }}
+        />
+      </Group>
       {value.preset === 'custom' && (
         <Group grow gap="sm" align="flex-start">
           {end('from', 'From')}

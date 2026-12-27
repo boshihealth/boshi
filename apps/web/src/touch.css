@@ -1,0 +1,11 @@
+/*
+ * iPhones and iPads zoom in when you tap a field with text under 16px, and in a pop-up there is no
+ * way to zoom back out. So on touch screens every field's text is at least that big.
+ */
+@media (any-pointer: coarse) {
+  input:not([type='checkbox'], [type='radio']),
+  textarea,
+  select {
+    font-size: max(1rem, 16px) !important;
+  }
+}

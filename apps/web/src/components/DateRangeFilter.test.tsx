@@ -166,6 +166,24 @@ describe('the date filter', () => {
     expect(within(dialog).getByText(/This shows every date/)).toBeDefined();
   }, 30_000);
 
+  it('searches logs by name along with labs, and keeps the search when dates are cleared', async () => {
+    const user = await setup(<LogsPage />);
+    await screen.findByRole('button', { name: /Lipids 2024/ });
+    const search = screen.getByRole('textbox', { name: 'Search labs and logs' });
+    await user.type(search, 'ldl');
+    expect(screen.queryByRole('region', { name: 'Logs' })).toBeNull();
+    await user.clear(search);
+    await user.type(search, 'weight');
+    expect(await screen.findByText('All entries')).toBeDefined();
+    expect(screen.getByText('No lab results match "weight".')).toBeDefined();
+    await choose(user, '01/01/2022', '12/31/2022');
+    const [clear] = screen.getAllByRole('button', { name: 'Show all dates' });
+    if (clear) {
+      await user.click(clear);
+    }
+    expect((search as HTMLInputElement).value).toBe('weight');
+  }, 30_000);
+
   it('says when no labs or logs match, with a way back', async () => {
     const user = await setup(<LogsPage />);
     await screen.findByText('All entries');

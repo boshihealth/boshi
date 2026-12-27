@@ -4,26 +4,25 @@ import {
   Badge,
   Box,
   Button,
-  CloseButton,
-  Flex,
   Group,
   Loader,
   Paper,
   Stack,
   Text,
-  TextInput,
   ThemeIcon,
   UnstyledButton,
 } from '@mantine/core';
 import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
-import { IconFileText, IconFolderOpen, IconSearch, IconUpload } from '@tabler/icons-react';
+import { IconFileText, IconFolderOpen, IconUpload } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useMemo, useState } from 'react';
 import { useFreshKey } from '../../components/keep-fresh.ts';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
-import { DateFilterNotice, DateRangeFilter } from '../../components/DateRangeFilter.tsx';
+import { DateFilterNotice } from '../../components/DateRangeFilter.tsx';
+import { ListFilters } from '../../components/ListFilters.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
+import { TypeFilter } from '../../components/TypeFilter.tsx';
 import { memberDisplayName } from '../../household.ts';
 import { reportEntries } from '../../logs/lab-reports.ts';
 import { LabReportModal } from '../../logs/LabReportModal.tsx';
@@ -65,7 +64,7 @@ export function DocumentsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const freshKey = useFreshKey();
   const [query, setQuery] = useState('');
-  const [type, setType] = useState('all');
+  const [chosenTypes, setChosenTypes] = useState<string[]>([]);
   const [dateFilter, setDateFilter] = useState(ANY_TIME);
   const [showOlder, setShowOlder] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -118,10 +117,11 @@ export function DocumentsPage() {
     () => documentTypesPresent(showOlder ? docs : docs.filter(isCurrentDocument)),
     [docs, showOlder],
   );
-  const activeType = types.includes(type) ? type : 'all';
+  // Only types this member has: the choice stays when switching to someone else.
+  const activeTypes = types.filter((t) => chosenTypes.includes(t));
   const matching = filterDocuments(docs, {
     query,
-    type: activeType === 'all' ? undefined : activeType,
+    types: activeTypes,
     showOlder,
   }).map((entry) => {
     const report = reports.get(entry.id);
@@ -133,7 +133,7 @@ export function DocumentsPage() {
   const dates = dateRangeOf(dateFilter);
   const { shown: entries, undated } = filterByDate(matching, dates, (e) => e.date);
   const olderCount = docs.filter((d) => !isCurrentDocument(d)).length;
-  const filtering = query.trim() !== '' || activeType !== 'all';
+  const filtering = query.trim() !== '' || activeTypes.length > 0;
   const open = openId ? docs.find((d) => d.id === openId) : undefined;
   const openReport = openId ? reports.get(openId) : undefined;
   const openDocument = (id: string) => {
@@ -196,63 +196,18 @@ export function DocumentsPage() {
 
       {state.status === 'ready' && docs.length > 0 && (
         <>
-          <Flex
-            direction={{ base: 'column', md: 'row' }}
-            gap="md"
-            align={{ base: 'stretch', md: 'center' }}
-            justify="space-between"
+          <ListFilters
+            label="Search documents"
+            placeholder="Search titles, types or doctors…"
+            query={query}
+            onQueryChange={setQuery}
+            dates={dateFilter}
+            onDatesChange={setDateFilter}
           >
-            <TextInput
-              aria-label="Search documents"
-              placeholder="Search titles, types or doctors…"
-              leftSection={<IconSearch size={18} />}
-              radius="xl"
-              size="md"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.currentTarget.value);
-              }}
-              rightSection={
-                query ? (
-                  <CloseButton
-                    aria-label="Clear search"
-                    onClick={() => {
-                      setQuery('');
-                    }}
-                  />
-                ) : undefined
-              }
-              style={{ flex: '1 1 auto', maxWidth: 480 }}
-            />
             {types.length > 1 && (
-              <Group
-                gap="xs"
-                wrap="nowrap"
-                role="group"
-                aria-label="Filter by type"
-                style={{ overflowX: 'auto', paddingBottom: 2, flexShrink: 1 }}
-              >
-                {['all', ...types].map((t) => (
-                  <Button
-                    key={t}
-                    size="compact-sm"
-                    radius="xl"
-                    px="md"
-                    variant={activeType === t ? 'filled' : 'default'}
-                    aria-pressed={activeType === t}
-                    style={{ flexShrink: 0 }}
-                    onClick={() => {
-                      setType(t);
-                    }}
-                  >
-                    {t === 'all' ? 'All' : t}
-                  </Button>
-                ))}
-              </Group>
+              <TypeFilter types={types} value={activeTypes} onChange={setChosenTypes} />
             )}
-          </Flex>
-
-          <DateRangeFilter value={dateFilter} onChange={setDateFilter} />
+          </ListFilters>
           {dates && (
             <DateFilterNotice
               empty={
@@ -285,7 +240,7 @@ export function DocumentsPage() {
                   px={0}
                   onClick={() => {
                     setQuery('');
-                    setType('all');
+                    setChosenTypes([]);
                   }}
                 >
                   Show all documents

@@ -121,13 +121,13 @@ describe('Labs on Labs & Logs', () => {
 
   it('finds a test', async () => {
     const { user } = await setup(<LogsPage />);
-    await user.type(await screen.findByRole('textbox', { name: 'Search lab results' }), 'hdl');
+    await user.type(await screen.findByRole('textbox', { name: 'Search labs and logs' }), 'hdl');
     await waitFor(() => {
       expect(screen.queryByText('162 mg/dL')).toBeNull();
     });
     expect(screen.getByText('55 mg/dL')).toBeDefined();
-    await user.clear(screen.getByRole('textbox', { name: 'Search lab results' }));
-    await user.type(screen.getByRole('textbox', { name: 'Search lab results' }), 'nothing');
+    await user.clear(screen.getByRole('textbox', { name: 'Search labs and logs' }));
+    await user.type(screen.getByRole('textbox', { name: 'Search labs and logs' }), 'nothing');
     expect(await screen.findByText('No lab results match "nothing".')).toBeDefined();
   }, 20_000);
 

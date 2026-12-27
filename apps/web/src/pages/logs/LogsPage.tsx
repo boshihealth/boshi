@@ -1,7 +1,7 @@
 import { Button, Menu, Stack, Title } from '@mantine/core';
 import { IconChevronDown, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { DateRangeFilter } from '../../components/DateRangeFilter.tsx';
+import { ListFilters } from '../../components/ListFilters.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { memberDisplayName } from '../../household.ts';
 import { LabsSection } from '../../logs/LabsSection.tsx';
@@ -25,13 +25,18 @@ export function LogsPage() {
   // Units picked on this page; anything not picked yet uses this device's saved preference.
   const [units, setUnits] = useState<Record<string, string>>({});
 
-  // Back to any time for another member, like the search and what is open below.
-  const [filter, setFilter] = useState({ patientId, dates: ANY_TIME });
-  const filterDates = filter.patientId === patientId ? filter.dates : ANY_TIME;
-  const dates = dateRangeOf(filterDates);
+  // Starts over for another member, like what is open below.
+  const [chosen, setChosen] = useState({ patientId, query: '', dates: ANY_TIME });
+  const filter =
+    chosen.patientId === patientId ? chosen : { patientId, query: '', dates: ANY_TIME };
+  const { query } = filter;
+  const dates = dateRangeOf(filter.dates);
   const clearDates = () => {
-    setFilter({ patientId, dates: ANY_TIME });
+    setChosen({ ...filter, dates: ANY_TIME });
   };
+  // The search covers the logs by name, like "weight".
+  const words = query.trim().toLowerCase();
+  const logs = MEASUREMENT_TYPES.filter((t) => t.label.toLowerCase().includes(words));
 
   return (
     <Stack gap="xl">
@@ -65,37 +70,51 @@ export function LogsPage() {
           </Menu>
         }
       />
-      <DateRangeFilter
-        value={filterDates}
-        onChange={(chosen) => {
-          setFilter({ patientId, dates: chosen });
+      <ListFilters
+        label="Search labs and logs"
+        placeholder="Search tests or logs…"
+        query={query}
+        onQueryChange={(q) => {
+          setChosen({ ...filter, query: q });
+        }}
+        dates={filter.dates}
+        onDatesChange={(d) => {
+          setChosen({ ...filter, dates: d });
         }}
       />
       <Stack component="section" aria-label="Labs">
         <Title order={2}>Labs</Title>
-        <LabsSection key={patientId} memberId={patientId} dates={dates} onClearDates={clearDates} />
+        <LabsSection
+          key={patientId}
+          memberId={patientId}
+          query={query}
+          dates={dates}
+          onClearDates={clearDates}
+        />
       </Stack>
-      <Stack component="section" aria-label="Logs">
-        <Title order={2}>Logs</Title>
-        {MEASUREMENT_TYPES.map((t) => (
-          <MeasurementSection
-            key={`${t.id}-${patientId}`}
-            type={t}
-            patientId={patientId}
-            refreshKey={refreshKey}
-            dates={dates}
-            onClearDates={clearDates}
-            unit={units[t.id] ?? readPreferredUnit(t)}
-            onUnitChange={(u) => {
-              storePreferredUnit(t, u);
-              setUnits((prev) => ({ ...prev, [t.id]: u }));
-            }}
-            onLog={() => {
-              setLogging(t);
-            }}
-          />
-        ))}
-      </Stack>
+      {logs.length > 0 && (
+        <Stack component="section" aria-label="Logs">
+          <Title order={2}>Logs</Title>
+          {logs.map((t) => (
+            <MeasurementSection
+              key={`${t.id}-${patientId}`}
+              type={t}
+              patientId={patientId}
+              refreshKey={refreshKey}
+              dates={dates}
+              onClearDates={clearDates}
+              unit={units[t.id] ?? readPreferredUnit(t)}
+              onUnitChange={(u) => {
+                storePreferredUnit(t, u);
+                setUnits((prev) => ({ ...prev, [t.id]: u }));
+              }}
+              onLog={() => {
+                setLogging(t);
+              }}
+            />
+          ))}
+        </Stack>
+      )}
       {logging && (
         <LogMeasurementModal
           type={logging}

@@ -94,12 +94,22 @@ describe('DocumentsPage', () => {
     expect(within(list).getByText(/Dr\. Elena Lin/)).toBeDefined();
     expect(within(list).getByText(/Oct 12, 2026/)).toBeDefined();
 
-    // Type chips: only the types Hana has.
-    const chips = screen.getByRole('group', { name: 'Filter by type' });
-    expect(within(chips).queryByText('Imaging report')).toBeNull();
-    await user.click(within(chips).getByText('Lab report'));
+    // Types: only the ones Hana has, and any number of them at once.
+    await user.click(screen.getByRole('button', { name: 'Filter by type: All types' }));
+    const types = await screen.findByRole('listbox', { name: 'Types' });
+    expect(within(types).queryByText('Imaging report')).toBeNull();
+    await user.click(within(types).getByRole('option', { name: 'Lab report' }));
     expect(titles()).toEqual(['Open Metabolic panel']);
-    await user.click(within(chips).getByText('All'));
+    expect(screen.getByRole('button', { name: 'Filter by type: Lab report' })).toBeDefined();
+    const other = within(types)
+      .getAllByRole('option')
+      .find((o) => !['All types', 'Lab report'].includes(o.textContent));
+    if (other) {
+      await user.click(other);
+    }
+    expect(titles()).toEqual(['Open Metabolic panel', 'Open Asthma action plan']);
+    expect(screen.getByRole('button', { name: 'Filter by type: 2 types' })).toBeDefined();
+    await user.click(within(types).getByRole('option', { name: 'All types' }));
 
     await user.type(screen.getByRole('textbox', { name: 'Search documents' }), 'lin');
     expect(titles()).toEqual(['Open Asthma action plan']);

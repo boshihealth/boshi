@@ -198,7 +198,9 @@ describe('Documents timeline', () => {
 
   it('filters by type and offers only the types present, in a steady order', () => {
     expect(
-      filterDocuments(docs, { query: '', type: 'Visit note', showOlder: false }).map((e) => e.id),
+      filterDocuments(docs, { query: '', types: ['Visit note'], showOlder: false }).map(
+        (e) => e.id,
+      ),
     ).toEqual(['visit']);
     expect(documentTypesPresent(docs.filter(isCurrentDocument))).toEqual([
       'Visit note',

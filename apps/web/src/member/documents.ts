@@ -240,8 +240,8 @@ export function matchesSearch(doc: DocumentReference, query: string): boolean {
 
 export interface DocumentFilter {
   query: string;
-  /** A type label from `documentTypesPresent`, or undefined for all. */
-  type?: string | undefined;
+  /** Type labels from `documentTypesPresent`. None, or left out, for all. */
+  types?: string[];
   /** Include replaced versions. */
   showOlder: boolean;
 }
@@ -251,11 +251,12 @@ export function filterDocuments(
   docs: DocumentReference[],
   filter: DocumentFilter,
 ): TimelineEntry[] {
+  const types = filter.types ?? [];
   return sortByDateNewestFirst(
     docs
       .filter(isListedDocument)
       .filter((d) => filter.showOlder || isCurrentDocument(d))
-      .filter((d) => !filter.type || (documentTypeLabel(d.type) ?? 'Document') === filter.type)
+      .filter((d) => types.length === 0 || types.includes(documentTypeLabel(d.type) ?? 'Document'))
       .filter((d) => matchesSearch(d, filter.query))
       .map(timelineEntry),
   );
@@ -266,7 +267,7 @@ function sortByDateNewestFirst<T extends RecordItem>(items: T[]): T[] {
   return [...items].sort((a, b) => key(b) - key(a));
 }
 
-/** The type labels the filter chips offer: only types this member has, in the upload list's order. */
+/** The type labels the type filter offers: only types this member has, in the upload list's order. */
 export function documentTypesPresent(docs: DocumentReference[]): string[] {
   const labels = new Set(docs.map((d) => documentTypeLabel(d.type) ?? 'Document'));
   const order = (label: string) => {

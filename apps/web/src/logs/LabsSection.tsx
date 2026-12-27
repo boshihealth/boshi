@@ -1,16 +1,4 @@
-import {
-  Accordion,
-  Alert,
-  Button,
-  Card,
-  CloseButton,
-  Group,
-  Loader,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core';
-import { IconSearch } from '@tabler/icons-react';
+import { Accordion, Alert, Button, Card, Group, Loader, Stack, Text } from '@mantine/core';
 import { useMemo, useState } from 'react';
 import { DateFilterNotice } from '../components/DateRangeFilter.tsx';
 import { filterByDate, type DateRange } from '../member/date-filter.ts';
@@ -27,10 +15,13 @@ const PAGE = 10;
 /** One member's lab results, by report, newest first. Mount with a `key` per member. */
 export function LabsSection({
   memberId,
+  query,
   dates,
   onClearDates,
 }: {
   memberId: string;
+  /** The page's search: only reports with a match. */
+  query: string;
   /** Only reports from these days. A single test over time still shows all of its results. */
   dates?: DateRange | undefined;
   onClearDates: () => void;
@@ -40,8 +31,9 @@ export function LabsSection({
     () => (labs.status === 'ready' ? labPanels(labs.reports, labs.observations) : []),
     [labs],
   );
-  const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(PAGE);
+  // Back to the first few for another search.
+  const [more, setMore] = useState({ query, limit: PAGE });
+  const limit = more.query === query ? more.limit : PAGE;
   // Undefined until something is opened or closed: the newest report starts open.
   const [opened, setOpened] = useState<string[]>();
   const [test, setTest] = useState<string>();
@@ -76,31 +68,6 @@ export function LabsSection({
 
   return (
     <Stack>
-      {panels.length > 1 && (
-        <TextInput
-          aria-label="Search lab results"
-          placeholder="Search tests, like cholesterol…"
-          leftSection={<IconSearch size={18} />}
-          radius="xl"
-          size="md"
-          maw={480}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.currentTarget.value);
-            setLimit(PAGE);
-          }}
-          rightSection={
-            query ? (
-              <CloseButton
-                aria-label="Clear search"
-                onClick={() => {
-                  setQuery('');
-                }}
-              />
-            ) : undefined
-          }
-        />
-      )}
       {dates ? (
         <DateFilterNotice
           empty={
@@ -168,7 +135,7 @@ export function LabsSection({
           variant="default"
           style={{ alignSelf: 'flex-start' }}
           onClick={() => {
-            setLimit(limit + PAGE);
+            setMore({ query, limit: limit + PAGE });
           }}
         >
           Show older lab results
