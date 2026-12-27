@@ -33,6 +33,46 @@ You need a computer with Docker (Compose v2) and about 2 GB of free memory.
 3. [Back up](deploy/README.md#back-up): do this before you rely on it
 4. [Register with Epic](deploy/EPIC.md): only if you want patient portals
 
+## How it fits together
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "22px"}, "flowchart": {"nodeSpacing": 12, "rankSpacing": 40, "padding": 6}}}%%
+flowchart TB
+  browser["Family's browsers"]
+  subgraph server["Your server"]
+    web["web<br/>(one address)"]
+    connector["connector"]
+    accounts["accounts"]
+    backup["backup"]
+    medplum["Medplum"]
+    valkey[("Valkey")]
+    stores[("Postgres<br/>and files")]
+  end
+  portals["Patient<br/>portals"]
+  relay["Usage-data<br/>relay"]
+  browser --> web
+  web --> connector & medplum & accounts & backup
+  connector --> medplum
+  accounts --> medplum
+  medplum --> valkey & stores
+  backup --> stores
+  connector --> portals
+  accounts --> relay
+```
+
+| Part          | What it does                                            | What it can reach                                                                                  |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| **web**       | Serves the app and passes requests on                   | Nothing by itself: requests carry the person's own sign-in                                         |
+| **Medplum**   | Holds every record as FHIR, and checks who may see what | Postgres, uploaded files, and Valkey (a cache)                                                     |
+| **accounts**  | Invites, password links, linked profiles, usage summary | **Everything in Medplum**, as super admin                                                          |
+| **connector** | Signs in to portals and brings records in               | Health records and who they belong to, through a limited login in each household. It can't delete. |
+| **backup**    | Makes encrypted backups when asked                      | **Everything Boshi stores**, secrets included. It has no port of its own.                          |
+
+- **One address:** browsers only need `web`, so there is one address to put behind HTTPS or a VPN.
+- **Portal tokens** are encrypted and kept apart from the records.
+- **Portal plugins never get a Medplum login.** A plugin returns what it read, and the connector checks each record before saving it.
+- **What leaves the server:** requests to the portals you connect, when you ask and every night; a daily [usage summary](#usage-data) unless it's off; and, when someone sets a password, the first five characters of its hash, which Medplum checks against Have I Been Pwned.
+
 ## Repository layout
 
 ```
