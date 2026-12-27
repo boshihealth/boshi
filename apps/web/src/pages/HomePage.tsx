@@ -43,6 +43,7 @@ import { memberTabPath, useMembers } from '../members/MembersContext.tsx';
 import { needsThisIsMe } from '../people/people.ts';
 import { MemberFields } from './MemberFields.tsx';
 import { cardButtonStyle } from '../home/styles.ts';
+import { countUse } from '../settings/usage.ts';
 
 type Editing =
   | { kind: 'appointment'; appointment?: Appointment }
@@ -242,6 +243,7 @@ function AddMemberModal({ opened, onClose, onAdded }: AddMemberModalProps) {
     setBusy(true);
     try {
       await medplum.createResource(buildMemberPatient(member));
+      countUse('add.family-member');
       notifications.show({ message: `${member.firstName.trim()} was added.` });
       setMember(emptyMember());
       setShowError(false);

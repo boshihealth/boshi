@@ -7,6 +7,7 @@ import { Modal } from '../components/Popup.tsx';
 import { profileReference } from './profile.ts';
 import { useState } from 'react';
 import { parseTypedDate } from '../household.ts';
+import { countUse } from '../settings/usage.ts';
 import { MemberPicker } from './MemberPicker.tsx';
 import {
   buildReminder,
@@ -65,6 +66,9 @@ function ReminderForm({ onClose, onSaved, reminder, defaultPatientId }: Reminder
     setBusy(kind);
     try {
       await action();
+      if (kind === 'save' && !reminder) {
+        countUse('add.reminder');
+      }
       notifications.show({ color: 'shiso', message });
       onSaved();
       onClose();

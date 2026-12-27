@@ -51,6 +51,8 @@ export interface MedplumApi {
     id: string,
     operations: JsonPatchOperation[],
   ): Promise<T>;
+  /** Medplum's version, like "5.3.1", or "unknown". */
+  version(): Promise<string>;
   /** Medplum's invite (`admin/projects/:id/invite`): makes or finds the login, adds the membership. */
   invite(projectId: string, body: InviteBody): Promise<ProjectMembership>;
 }
@@ -147,6 +149,17 @@ export class HttpMedplum implements MedplumApi {
       `admin/projects/${encodeURIComponent(projectId)}/invite`,
       body,
     );
+  }
+
+  async version(): Promise<string> {
+    try {
+      const response = await this.fetchFn(new URL('healthcheck', this.baseUrl));
+      const { version } = (await response.json()) as { version?: string };
+      // "5.3.1-87a80a0": version and build.
+      return /^\d+\.\d+\.\d+/.exec(version ?? '')?.[0] ?? 'unknown';
+    } catch {
+      return 'unknown';
+    }
   }
 
   private async request<T>(

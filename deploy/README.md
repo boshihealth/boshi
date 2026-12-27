@@ -117,12 +117,19 @@ To turn it on:
 
 ## Usage data
 
-Boshi is designed to send anonymous usage data to help improve it, and never health data. It is on by default; the household admin can turn it off during setup or at any time in **Settings → Usage data**.
+Once a day, Boshi sends a short anonymous summary for each household, to help improve it, and never health data. It is on by default. The household admin can turn it off during setup or at any time in **Settings → Usage data**, which also shows the last summary sent.
 
-- **Sent:** which features are used, and how often; error reports, with no names or health details in them; the version of Boshi and of the server.
-- **Never sent:** health information of any kind; names, birth dates, emails or photos; anything that identifies your family or your server, such as addresses or record numbers.
-
-Nothing is sent yet: Boshi has no collector so far, and only stores the household's choice. A server-wide setting to turn usage data off for every household (planned: `BOSHI_USAGE_DATA=off` in `.env`) will come with the collector.
+- **Sent:**
+  - which main pages are opened, and how often
+  - when something is added, but never what: for example, that something was added to the Summary, but not whether it was a medication or an allergy
+  - which features are used in Settings
+  - when Boshi has an error: what kind, and where in its code
+  - the versions of Boshi and Medplum
+  - a random ID for the household, made on your server and used for nothing else
+- **Never sent:** health information of any kind; names, birth dates, emails or photos; what anyone types or searches for, or which records they open; your street address, record numbers, or anything else that says who you are.
+- **How:** browsers only talk to your own server, where the `accounts` service adds up the counts. The night after a day Boshi was used, it sends the summary to our relay at `usage.boshihealth.com` ([services/usage-relay](../services/usage-relay)). The relay refuses anything not on the [list](../packages/usage/src/index.ts) and passes the rest to PostHog, our analytics vendor, without your internet address. Cloudflare, the vendor that runs the relay for us, sees that address when the summary arrives.
+- **Turning it off** deletes the household's ID, and any counts not sent yet, from your server. Summaries already sent stay with PostHog for up to a year.
+- **For the whole server:** put `BOSHI_USAGE_DATA=off` in `.env`, then run `docker compose up -d`. It wins over every household's choice.
 
 ## Differences from Medplum's sample Compose file
 

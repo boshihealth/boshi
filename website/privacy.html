@@ -86,15 +86,48 @@
           <strong>Links.</strong> Opening a website link in a document takes you to that website.
         </li>
         <li><strong>Exports and downloads.</strong> You decide where those files go.</li>
+        <li>
+          <strong>Usage data.</strong> A short anonymous summary, unless it’s turned off. The next
+          section says what is in it.
+        </li>
       </ul>
 
       <h2>Usage data</h2>
       <p>
-        Boshi doesn’t send us any usage data today. We plan to add anonymous usage data, such as
-        which features are used, error reports and version numbers. It would never include health
-        information, names, or anything that identifies your family or server. The setting is on by
-        default, and an admin can turn it off during setup or in Settings. We’ll update this page
-        before anything is sent.
+        Unless it’s turned off, your server sends us a short anonymous summary the night after a day
+        Boshi was used. It helps us learn whether Boshi is used, what is useful and what breaks. It
+        contains only:
+      </p>
+      <ul>
+        <li>which main pages were opened, and how often</li>
+        <li>
+          when something was added, but never what: for example, we’d know you added something to
+          the Summary, but not whether it was a medication or an allergy
+        </li>
+        <li>which features were used in Settings</li>
+        <li>errors in Boshi: what kind, and where in its code</li>
+        <li>the versions of Boshi and Medplum</li>
+        <li>
+          a random ID for your household, made on your server and used for nothing else, so we can
+          count households
+        </li>
+      </ul>
+      <p>
+        It never includes health information, names, birth dates, emails, photos, what anyone types
+        or searches for, or which records they open. We don’t sell it or use it for advertising.
+      </p>
+      <p>
+        <strong>Who handles it.</strong> Two vendors do this for us. Cloudflare delivers the summary
+        and, as with any internet request, sees your home’s internet address. We don’t keep that
+        address or pass it on. PostHog stores the summary, in the European Union, for up to one
+        year.
+      </p>
+      <p>
+        <strong>Your choice.</strong> It’s on by default. A household admin can turn it off during
+        setup or at any time in Settings, where they can also see the last summary sent. Whoever
+        runs the server can turn it off for everyone. Turning it off deletes the random ID, and
+        anything not sent yet, from your server. If you also want earlier summaries deleted, email
+        us the ID shown in Settings first: it’s the only way we can tell which are yours.
       </p>
 
       <h2>Keeping and deleting records</h2>

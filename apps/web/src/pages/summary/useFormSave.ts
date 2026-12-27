@@ -4,6 +4,7 @@ import type { Bundle, Resource } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
 import { currentAuthor, loadExisting } from './edit.ts';
+import { countUse } from '../../settings/usage.ts';
 
 interface FormSaveOptions<E extends object> {
   /** The form's current problems; empty when it can be saved. */
@@ -58,6 +59,9 @@ export function useFormSave<E extends object>({
       await medplum.executeBatch(
         await build(new Date().toISOString(), currentAuthor(medplum), existing),
       );
+      if (!editing) {
+        countUse('add.summary-record');
+      }
       notifications.show({ message: savedMessage });
       onSaved();
     } catch {

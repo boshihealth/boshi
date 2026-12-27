@@ -43,6 +43,7 @@ import {
   useMembers,
   type MemberTab,
 } from './members/MembersContext.tsx';
+import { useUsageCounting } from './settings/usage.ts';
 import { surfaces } from './theme.ts';
 
 interface Section {
@@ -80,8 +81,22 @@ export function AppLayout() {
   );
 }
 
+/** What a visit to this page counts as. Moving between family members isn't a new visit. */
+const PAGE_FEATURES = {
+  home: 'page.home',
+  summary: 'page.summary',
+  documents: 'page.documents',
+  logs: 'page.labs-and-logs',
+  'care-team': 'page.care-team',
+} as const;
+
 function Shell() {
   useKeepFresh();
+  const { pathname } = useLocation();
+  const { tab } = useWhere();
+  useUsageCounting(
+    tab ? PAGE_FEATURES[tab] : pathname === '/settings' ? 'page.settings' : undefined,
+  );
   const mobile = useMediaQuery('(max-width: 48em)');
   return (
     <AppShell
@@ -93,7 +108,8 @@ function Shell() {
     >
       <AppShell.Header bg={surfaces.page}>
         <Group h="100%" px={{ base: 'lg', sm: 'xl' }} justify="space-between" wrap="nowrap">
-          <MemberSwitcher />
+          {/* Settings is about the household, not a person. The box keeps the menu on the right. */}
+          {tab ? <MemberSwitcher /> : <Box />}
           <SettingsMenu />
         </Group>
       </AppShell.Header>

@@ -245,8 +245,7 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
                     </Text>
                     <UsageDataSwitch checked={usageData} onChange={setUsageData} />
                     <Text size="sm" c="dimmed">
-                      You can change this any time in Settings. Boshi doesn't collect usage data
-                      yet; your choice is saved for when it does.
+                      You can change this any time in Settings.
                     </Text>
                   </Stack>
                 </Stepper.Step>

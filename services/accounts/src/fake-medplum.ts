@@ -96,6 +96,10 @@ export class FakeMedplum implements MedplumApi {
     );
   }
 
+  version(): Promise<string> {
+    return Promise.resolve('5.3.1');
+  }
+
   /** Like Medplum: a server-level login is found by email or made, with a 7-day invite link. */
   invite(projectId: string, body: InviteBody): Promise<ProjectMembership> {
     let user = this.all<User>('User').find((u) => u.email === body.email && !u.project);

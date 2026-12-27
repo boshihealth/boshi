@@ -10,6 +10,10 @@ export interface Config {
    * request's Host header, so a forged Host can't point a link at another site.
    */
   webOrigin: string;
+  /** Where usage counts wait to be sent (a volume in Compose). */
+  dataDir: string;
+  /** BOSHI_USAGE_DATA: whether households on this server may send anonymous usage data. */
+  usageData: boolean;
   host: string;
   port: number;
 }
@@ -36,9 +40,16 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     clientSecret: required('BOSHI_ACCOUNTS_CLIENT_SECRET'),
     webOrigin: parseHttpUrl('BOSHI_ACCOUNTS_WEB_ORIGIN', required('BOSHI_ACCOUNTS_WEB_ORIGIN'))
       .origin,
+    dataDir: env.BOSHI_ACCOUNTS_DATA_DIR?.trim() ? env.BOSHI_ACCOUNTS_DATA_DIR.trim() : './data',
+    usageData: isOn(env.BOSHI_USAGE_DATA),
     host: env.BOSHI_ACCOUNTS_HOST?.trim() ? env.BOSHI_ACCOUNTS_HOST.trim() : '127.0.0.1',
     port,
   };
+}
+
+/** On unless it says otherwise. Anything that isn't clearly "on" counts as off. */
+function isOn(value: string | undefined): boolean {
+  return ['', 'on', 'true', 'yes', '1'].includes((value ?? '').trim().toLowerCase());
 }
 
 function parseHttpUrl(name: string, value: string): URL {

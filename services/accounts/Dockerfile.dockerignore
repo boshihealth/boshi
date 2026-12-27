@@ -2,5 +2,7 @@
 *
 !packages/fhir-model/package.json
 !packages/fhir-model/src
+!packages/usage/package.json
+!packages/usage/src
 !services/accounts/package.json
 !services/accounts/src

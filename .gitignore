@@ -23,6 +23,7 @@ dist/
 build/
 coverage/
 .turbo/
+.wrangler/
 *.tsbuildinfo
 npm-debug.log*
 yarn-error.log*

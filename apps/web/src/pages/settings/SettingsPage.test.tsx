@@ -30,6 +30,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('heading', { name: 'People' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'Patient portals' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'Usage data' })).toBeDefined();
+    await userEvent.click(await screen.findByRole('button', { name: 'What is never sent' }));
     expect(await screen.findByText('Health information of any kind')).toBeDefined();
     expect(await screen.findByText('5.3.1')).toBeDefined();
     expect(screen.getByRole('link', { name: 'Open-source licences' }).getAttribute('href')).toBe(

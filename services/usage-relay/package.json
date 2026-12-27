@@ -1,0 +1,16 @@
+{
+  "name": "@boshi/usage-relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The relay at usage.boshihealth.com that checks anonymous usage data and passes it on. Not part of a household's server.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "deploy": "npx wrangler@4.177.0 deploy",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@boshi/usage": "*"
+  }
+}

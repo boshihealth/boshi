@@ -25,6 +25,7 @@ import {
 } from '../../care-team/providers.ts';
 import { saveProvider, setProviderMembers } from '../../care-team/save.ts';
 import { memberDisplayName } from '../../household.ts';
+import { countUse } from '../../settings/usage.ts';
 
 const firstNameOf = (patient: Patient) =>
   patient.name?.[0]?.given?.[0] ?? memberDisplayName(patient);
@@ -93,6 +94,9 @@ export function ProviderFormModal({
       setSaving(false);
       setSaveError("We couldn't save this provider. Check your connection and try again.");
       return;
+    }
+    if (!provider) {
+      countUse('add.care-provider');
     }
     notifications.show({ message: `Saved ${input.name.trim()}.` });
     onSaved();

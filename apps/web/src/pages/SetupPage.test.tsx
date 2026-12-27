@@ -36,7 +36,10 @@ describe('SetupPage', () => {
 
     const toggle = screen.getByRole('switch', { name: /Send anonymous usage data/ });
     expect((toggle as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText('Health information of any kind')).toBeDefined();
+    // The details stay closed until someone wants them.
+    expect(screen.queryByText('Health information of any kind')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'What is never sent' }));
+    expect(await screen.findByText('Health information of any kind')).toBeDefined();
     await userEvent.click(toggle);
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 

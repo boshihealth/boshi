@@ -111,9 +111,17 @@ describe('readConfig', () => {
       clientId: 'id',
       clientSecret: 'secret',
       webOrigin: 'https://boshi.example',
+      dataDir: './data',
+      usageData: true,
       host: '127.0.0.1',
       port: 8104,
     });
+  });
+
+  it('turns usage data off for anything but a clear "on"', () => {
+    const usageData = (value: string) => readConfig({ ...env, BOSHI_USAGE_DATA: value }).usageData;
+    expect(['on', '', 'TRUE'].map(usageData)).toEqual([true, true, true]);
+    expect(['off', 'false', 'no', '0', 'of'].map(usageData)).toEqual(Array(5).fill(false));
   });
 
   it('names what is missing, without echoing secrets', () => {

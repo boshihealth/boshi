@@ -1,8 +1,10 @@
 // Boshi accounts service: invite links, re-sent invites and admin password resets.
 // Settings come from the environment (see deploy/compose.yaml and deploy/README.md).
+import packageJson from '../package.json' with { type: 'json' };
 import { ConfigError, readConfig } from './config.ts';
 import { HttpMedplum } from './medplum.ts';
 import { BASE_PATH, createAccountsServer } from './server.ts';
+import { Usage } from './usage.ts';
 
 let config;
 try {
@@ -21,12 +23,23 @@ const api = new HttpMedplum({
   clientSecret: config.clientSecret,
 });
 
+const log = (line: string) => {
+  console.log(`accounts: ${line}`);
+};
+
+const usage = new Usage({
+  api,
+  dataDir: config.dataDir,
+  serverAllows: config.usageData,
+  boshiVersion: packageJson.version,
+  log,
+});
+
 const server = createAccountsServer({
   api,
+  usage,
   webOrigin: config.webOrigin,
-  log: (line) => {
-    console.log(`accounts: ${line}`);
-  },
+  log,
 });
 
 server.listen(config.port, config.host, () => {
@@ -34,6 +47,16 @@ server.listen(config.port, config.host, () => {
     `accounts: listening on ${config.host}:${String(config.port)}${BASE_PATH}; links use ${config.webOrigin}`,
   );
 });
+
+// Looks every half hour whether a day's usage summary is due, also one missed while the server was
+// off. With usage data turned off, this deletes whatever was kept.
+const sendUsage = () => {
+  usage.sendDue().catch(() => {
+    log('usage data: could not be read or saved');
+  });
+};
+setTimeout(sendUsage, 60_000).unref();
+setInterval(sendUsage, 30 * 60_000).unref();
 
 const stop = () => {
   server.close(() => process.exit(0));

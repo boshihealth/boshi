@@ -1,8 +1,12 @@
 import type { AddressInfo } from 'node:net';
+import { mkdtemp } from 'node:fs/promises';
 import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeMedplum } from './fake-medplum.ts';
 import { RateLimiter } from './rate-limit.ts';
+import { Usage } from './usage.ts';
 import { createAccountsServer, type ServerOptions } from './server.ts';
 
 let server: Server | undefined;
@@ -41,6 +45,12 @@ async function start(options: Partial<ServerOptions> = {}) {
   const lines: string[] = [];
   server = createAccountsServer({
     api: medplum,
+    usage: new Usage({
+      api: medplum,
+      dataDir: await mkdtemp(join(tmpdir(), 'boshi-usage-')),
+      serverAllows: true,
+      boshiVersion: '0.1.0',
+    }),
     webOrigin: 'https://boshi.example',
     log: (line) => lines.push(line),
     ...options,
@@ -130,6 +140,21 @@ describe('accounts server', () => {
     expect((await reset()).status).toBe(429);
     expect((await call('/memberships', { token: 'ann-token' })).status).toBe(200);
     expect((await call('/memberships', { token: 'ann-token' })).status).toBe(429);
+  });
+
+  it('takes usage counts from anyone in the household, and shows admins what was sent', async () => {
+    const { call } = await start();
+    const send = (token: string, body: unknown) =>
+      call('/usage', { method: 'POST', token, body: JSON.stringify(body) });
+    const good = { features: { 'page.home': 1 }, errors: [] };
+    expect((await send('nope', good)).status).toBe(401);
+    expect((await send('bob-token', good)).status).toBe(200);
+    expect((await send('bob-token', { features: { 'page.jane': 1 }, errors: [] })).status).toBe(
+      400,
+    );
+    expect((await call('/usage', { token: 'bob-token' })).status).toBe(403);
+    const status = await call('/usage', { token: 'ann-token' });
+    expect(await status.json()).toEqual({ serverAllows: true });
   });
 
   it('hides Medplum’s own errors', async () => {

@@ -44,10 +44,12 @@ services/
   backup/       encrypted backups from the web app
   connector/    patient-portal sync (SMART on FHIR, Epic first)
   bots/         Medplum bots, such as wearable summaries (not started)
+  usage-relay/  receives anonymous usage data; run by us, not by households
 packages/
   fhir-model/   Boshi's FHIR codes, addresses and helpers
   forms/        entry forms, and turning their answers into FHIR
   phr/          import and export as FHIR files
+  usage/        the full list of what anonymous usage data may contain
 deploy/         Docker Compose, setup guides, backup and restore scripts
 website/        public home, privacy and terms pages
 ```
@@ -71,7 +73,7 @@ Problem reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONT
 
 ## Usage data
 
-Boshi is designed to send anonymous usage data (which features are used, error reports, versions) and **never** health information, names or anything that identifies a family. It is on by default and easy to turn off, in setup or in Settings. Nothing is sent yet. The exact list is in [deploy/README.md](deploy/README.md#usage-data) and on the Settings page.
+Once a day, Boshi sends us a short anonymous summary of what was used, such as which main pages were opened and how often. It **never** includes health information, names, what you type, or which records you open. It is on by default and easy to turn off: in setup, in Settings, or for a whole server. [What is sent, and to whom](deploy/README.md#usage-data), is also on the Settings page, which shows admins the last summary.
 
 ## Licence
 

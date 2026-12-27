@@ -10,6 +10,7 @@ import {
 } from '../../settings/backup-api.ts';
 import { BackupPassphraseModal } from './BackupPassphraseModal.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
+import { countUse } from '../../settings/usage.ts';
 
 /** How often to look while a backup is being made. */
 const POLL_MS = 2000;
@@ -103,6 +104,7 @@ export function BackupSettings() {
   const make = () =>
     run(async () => {
       setStatus(await startBackup(medplum));
+      countUse('settings.backup');
     });
 
   if (hidden || (!status && !error)) {

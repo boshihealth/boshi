@@ -1,0 +1,15 @@
+{
+  "name": "@boshi/usage",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What Boshi Health may send as anonymous usage data, and the checks that nothing else is.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

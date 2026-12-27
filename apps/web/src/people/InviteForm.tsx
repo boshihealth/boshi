@@ -27,6 +27,7 @@ import {
 } from './people.ts';
 import { SharingFields } from './SharingFields.tsx';
 import type { Sharing, SharingPolicies } from './sharing.ts';
+import { countUse } from '../settings/usage.ts';
 
 const NEW_MEMBER = 'new';
 
@@ -96,6 +97,7 @@ export function InviteForm({
     setFailure(undefined);
     try {
       const result = await invitePerson(medplum, input, policies);
+      countUse('settings.invite');
       const chosen = (others ?? []).filter((o) => alsoIn.includes(o.household.projectId));
       const birthDate = isNew
         ? newMember.birthDate

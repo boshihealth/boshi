@@ -20,6 +20,7 @@ import {
   withMeasurement,
   type MeasurementType,
 } from './measurements.ts';
+import { countUse } from '../settings/usage.ts';
 
 interface LogMeasurementModalProps {
   type: MeasurementType;
@@ -101,6 +102,7 @@ function LogMeasurementForm({
       if (!observation) {
         // Correcting an old entry (maybe logged in the other unit) doesn't change the preference.
         storePreferredUnit(type, unit);
+        countUse('add.log');
       }
       notifications.show({
         color: 'shiso',

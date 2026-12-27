@@ -7,6 +7,7 @@ import { memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
 import { exportRecords, type ExportResult } from '../../transfer/export-records.ts';
 import { saveFile } from '../../transfer/files.ts';
+import { countUse } from '../../settings/usage.ts';
 
 const EVERYONE = 'everyone';
 
@@ -55,6 +56,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
           'application/fhir+json',
         );
       }
+      countUse('settings.export');
       setResult(done);
     } catch (err) {
       setError(

@@ -1,3 +1,4 @@
+import type { Feature } from '@boshi/usage';
 import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
@@ -22,6 +23,7 @@ import {
 import { ConnectionCard } from './ConnectionCard.tsx';
 import { PortalPicker } from './PortalPicker.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
+import { countUse } from '../../settings/usage.ts';
 
 /** What the connector service says when the portal sends the person back (/settings?portal=…). */
 const RESULTS: Record<string, { color: string; text: string }> = {
@@ -122,7 +124,9 @@ export function PatientPortals() {
     setError(undefined);
     try {
       // Leaves Boshi; the button stays busy until the portal's page opens.
-      openPortal(await startConnection(medplum, choice));
+      const portal = await startConnection(medplum, choice);
+      countUse('settings.portal-connect');
+      openPortal(portal);
     } catch (err) {
       setChoosing(false);
       setError({ text: errorText(err), at: busyWith });
@@ -131,11 +135,16 @@ export function PatientPortals() {
   }
 
   /** Does something to a connection, then shows how it stands. */
-  async function change(connection: PortalConnection, action: typeof bringInRecords) {
+  async function change(
+    connection: PortalConnection,
+    feature: Feature,
+    action: typeof bringInRecords,
+  ) {
     setBusy(connection.id);
     setError(undefined);
     try {
       await action(medplum, connection.id);
+      countUse(feature);
       setList(await loadConnections(medplum));
     } catch (err) {
       setError({ text: errorText(err), at: connection.id });
@@ -168,10 +177,14 @@ export function PatientPortals() {
             signedIn={!c.signInEnded && (c.staysSignedIn || Date.parse(c.signInEndsAt) > openedAt)}
             busy={busy === c.id}
             disabled={!!busy}
-            onBringIn={() => void change(c, bringInRecords)}
-            onNightly={(on) => void change(c, (client, id) => setNightlyUpdates(client, id, on))}
+            onBringIn={() => void change(c, 'settings.portal-update', bringInRecords)}
+            onNightly={(on) =>
+              void change(c, 'settings.portal-nightly', (client, id) =>
+                setNightlyUpdates(client, id, on),
+              )
+            }
             onSignIn={() => void signIn({ connectionId: c.id }, c.id)}
-            onDisconnect={() => void change(c, disconnectPortal)}
+            onDisconnect={() => void change(c, 'settings.portal-disconnect', disconnectPortal)}
           />
           {error?.at === c.id && <Alert color="red">{error.text}</Alert>}
         </Stack>

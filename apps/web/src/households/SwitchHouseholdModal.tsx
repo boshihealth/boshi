@@ -20,6 +20,7 @@ import {
   type HouseholdOption,
 } from './households.ts';
 import { myPatientId } from './linked.ts';
+import { countUse, flushUsage } from '../settings/usage.ts';
 
 interface SwitchHouseholdModalProps {
   opened: boolean;
@@ -80,6 +81,9 @@ function SwitchHousehold({ onClose }: { onClose: () => void }) {
     }
     setBusy(projectId);
     setError(undefined);
+    // Handed over first, so it counts for the household being left.
+    countUse('settings.switch-household');
+    await flushUsage(medplum);
     const switched = await switchHousehold(medplum, household);
     setBusy(undefined);
     if (switched) {

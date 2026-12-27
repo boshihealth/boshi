@@ -197,6 +197,11 @@ services:
       BOSHI_ACCOUNTS_CLIENT_SECRET: ${BOSHI_SETUP_CLIENT_SECRET:?Set BOSHI_SETUP_CLIENT_SECRET in deploy/.env}
       # Where family members open Boshi: links in invites point here. Not taken from requests.
       BOSHI_ACCOUNTS_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}
+      BOSHI_ACCOUNTS_DATA_DIR: /data
+      # Anonymous usage data (see README.md). "off" turns it off for every household here.
+      BOSHI_USAGE_DATA: ${BOSHI_USAGE_DATA:-on}
+    volumes:
+      - accounts-data:/data
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -351,6 +356,8 @@ services:
 volumes:
   postgres-data:
   binary-data:
+  # Usage counts waiting for their daily summary. Nothing in it needs keeping.
+  accounts-data:
   # Encrypted portal tokens. Useless without BOSHI_CONNECTOR_KEY, so back up .env as well.
   connector-data:
   # A finished backup waits here for up to an hour to be downloaded. Nothing in it needs keeping.

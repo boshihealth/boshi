@@ -16,6 +16,7 @@ import {
   type AppointmentInput,
 } from './appointments.ts';
 import { parsePickerDateTime, toPickerDateTime } from './dates.ts';
+import { countUse } from '../settings/usage.ts';
 import { MemberPicker } from './MemberPicker.tsx';
 
 interface AppointmentModalProps {
@@ -69,6 +70,9 @@ function AppointmentForm({
     setBusy(kind);
     try {
       await action();
+      if (kind === 'save' && !appointment) {
+        countUse('add.appointment');
+      }
       notifications.show({ color: 'shiso', message });
       onSaved();
       onClose();

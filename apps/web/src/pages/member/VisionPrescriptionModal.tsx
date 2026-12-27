@@ -30,6 +30,7 @@ import { useState } from 'react';
 import { Modal } from '../../components/Popup.tsx';
 import { parseTypedDate } from '../../household.ts';
 import { currentAuthor, loadExisting } from '../summary/edit.ts';
+import { countUse } from '../../settings/usage.ts';
 
 interface VisionPrescriptionModalProps {
   patient: Patient;
@@ -88,6 +89,9 @@ export function VisionPrescriptionModal({
           ...(existing ? { existing } : {}),
         }),
       );
+      if (!editing) {
+        countUse('add.summary-record');
+      }
       notifications.show({ message: `Saved ${firstName}'s prescription.` });
       onSaved();
     } catch {

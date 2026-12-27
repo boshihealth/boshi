@@ -40,6 +40,7 @@ import {
 import { SharingFields } from '../../people/SharingFields.tsx';
 import type { Sharing } from '../../people/sharing.ts';
 import { ThisIsMe } from './ThisIsMe.tsx';
+import { countUse } from '../../settings/usage.ts';
 
 type Dialog =
   | { kind: 'invite' }
@@ -346,6 +347,7 @@ function useLinkAction(make: () => Promise<InviteLink>, onLink: (link: InviteLin
     setBusy(true);
     try {
       onLink(await make());
+      countUse('settings.new-link');
     } catch (err) {
       notifications.show({
         color: 'red',
@@ -466,6 +468,7 @@ function ManagePerson({ person, data, onSaved, onLink, onReset, onRemove }: Mana
     setSaving(true);
     try {
       await saveAccess(medplum, person, sharing, admin, data.policies);
+      countUse('settings.change-access');
       notifications.show({
         message: `Saved. It applies from the next time ${firstName} opens Boshi.`,
       });
@@ -647,6 +650,7 @@ function ConfirmRemove({ person, householdName, onCancel, onRemoved }: ConfirmRe
     setBusy(true);
     try {
       await removeAccess(medplum, person);
+      countUse('settings.remove-access');
       notifications.show({ message: `${person.name} can no longer sign in.` });
       onRemoved();
     } catch (err) {

@@ -12,8 +12,11 @@
 !packages/forms/src
 !packages/phr/package.json
 !packages/phr/src
+!packages/usage/package.json
+!packages/usage/src
 !services/accounts/package.json
 !services/backup/package.json
 !services/connector/package.json
+!services/usage-relay/package.json
 apps/web/node_modules
 apps/web/dist

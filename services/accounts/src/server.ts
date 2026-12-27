@@ -1,3 +1,4 @@
+import { parseCounts } from '@boshi/usage';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import {
   AccountsError,
@@ -12,11 +13,13 @@ import {
 import { authorizeSelf, myHouseholds, runsServer, syncMyDetails } from './linked.ts';
 import { MedplumError } from './medplum.ts';
 import { RateLimiter } from './rate-limit.ts';
+import type { Usage } from './usage.ts';
 
 export const BASE_PATH = '/api/accounts';
 const MAX_BODY_BYTES = 16 * 1024;
 
 export interface ServerOptions extends Context {
+  usage: Usage;
   /** Every request, per client address (keeps bad-token guessing slow). */
   requestLimiter?: RateLimiter;
   /** Links and invites, per admin. */
@@ -26,7 +29,7 @@ export interface ServerOptions extends Context {
 }
 
 type Handler = (
-  ctx: Context,
+  ctx: ServerOptions,
   req: IncomingMessage,
   params: Record<string, string>,
 ) => Promise<{ status: number; body: unknown }>;
@@ -75,6 +78,32 @@ const routes: Route[] = [
     handler: async (ctx, req) => {
       const self = await authorizeSelf(ctx.api, bearerToken(req));
       return { status: 200, body: await syncMyDetails(ctx, self) };
+    },
+  },
+  {
+    // Counts from anyone's browser in the household, for its daily summary (ADR-021).
+    method: 'POST',
+    pattern: /^\/usage$/,
+    name: 'POST /usage',
+    write: false,
+    handler: async (ctx, req) => {
+      const self = await authorizeSelf(ctx.api, bearerToken(req));
+      const counts = parseCounts(await readJsonBody(req));
+      if (!counts) {
+        throw new AccountsError(400, 'bad_request', 'Those counts are not on the list.');
+      }
+      await ctx.usage.count(self.householdId, counts);
+      return { status: 200, body: { ok: true } };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/usage$/,
+    name: 'GET /usage',
+    write: false,
+    handler: async (ctx, req) => {
+      const caller = await authorizeCaller(ctx.api, bearerToken(req));
+      return { status: 200, body: await ctx.usage.status(caller.householdId) };
     },
   },
   {

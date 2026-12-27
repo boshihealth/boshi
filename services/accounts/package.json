@@ -11,7 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@boshi/fhir-model": "*"
+    "@boshi/fhir-model": "*",
+    "@boshi/usage": "*"
   },
   "devDependencies": {
     "@medplum/fhirtypes": "5.3.1"

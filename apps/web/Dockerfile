@@ -12,9 +12,11 @@ COPY apps/web/package.json apps/web/
 COPY packages/fhir-model/package.json packages/fhir-model/
 COPY packages/forms/package.json packages/forms/
 COPY packages/phr/package.json packages/phr/
+COPY packages/usage/package.json packages/usage/
 COPY services/accounts/package.json services/accounts/
 COPY services/backup/package.json services/backup/
 COPY services/connector/package.json services/connector/
+COPY services/usage-relay/package.json services/usage-relay/
 # The root is included for Vitest, whose config helper vite.config.ts uses. No install scripts run.
 RUN --mount=type=cache,target=/root/.npm \
   npm ci --workspace @boshi/web --include-workspace-root --ignore-scripts --no-audit --no-fund
@@ -23,6 +25,7 @@ COPY LICENSE NOTICE tsconfig.base.json ./
 COPY packages/fhir-model/src packages/fhir-model/src
 COPY packages/forms/src packages/forms/src
 COPY packages/phr/src packages/phr/src
+COPY packages/usage/src packages/usage/src
 COPY apps/web apps/web
 # No Medplum address is built in: the served app talks to Medplum through this same server.
 RUN npm run build -w @boshi/web

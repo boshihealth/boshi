@@ -13,6 +13,7 @@ import { formatBirthDate, memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
 import { importRecords, type ImportCounts } from '../../transfer/import-records.ts';
 import { kindsOf } from '../../transfer/record-kinds.ts';
+import { countUse } from '../../settings/usage.ts';
 
 /** "Jane Doe, born Apr 30, 2018" */
 const describe = (name: string, birthDate: string | undefined) =>
@@ -112,6 +113,7 @@ export function ImportModal({ onClose }: { onClose: () => void }) {
           },
         }),
       );
+      countUse('settings.import');
     } catch {
       setError(
         "The import stopped before it finished. Records saved so far are kept. Import the same file again to carry on; it won't add copies.",

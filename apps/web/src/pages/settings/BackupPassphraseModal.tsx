@@ -17,6 +17,7 @@ import {
   suggestBackupPassphrase,
   type BackupStatus,
 } from '../../settings/backup-api.ts';
+import { countUse } from '../../settings/usage.ts';
 
 const MIN_LENGTH = 16;
 
@@ -74,7 +75,9 @@ export function BackupPassphraseModal({ changing, onClose, onSaved }: BackupPass
       return;
     }
     void run(async () => {
-      onSaved(await setBackupPassphrase(medplum, passphrase, current));
+      const status = await setBackupPassphrase(medplum, passphrase, current);
+      countUse('settings.backup-passphrase');
+      onSaved(status);
     });
   }
 

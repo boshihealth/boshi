@@ -17,6 +17,7 @@ import {
   UPLOAD_ACCEPT,
 } from '../../member/documents.ts';
 import { DocumentDetailsFields } from '../documents/DocumentDetailsFields.tsx';
+import { countUse } from '../../settings/usage.ts';
 
 interface UploadDocumentModalProps {
   patient: Patient;
@@ -138,6 +139,7 @@ export function UploadDocumentModal({
       setSaveError("The file was uploaded, but we couldn't file it. Please try again.");
       return;
     }
+    countUse('add.document');
     notifications.show({ message: `Saved to ${firstName}'s documents.` });
     onUploaded();
   }
