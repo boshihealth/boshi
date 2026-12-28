@@ -199,8 +199,7 @@ async function secondHousehold(page: Page): Promise<void> {
     .getByRole('button', { name: /Doe Family/ })
     .click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
-  await page.getByText('Doe Family').first().waitFor();
-  await openTab(page, 'Labs & Logs');
+  // Boshi stays on Jane's Labs & Logs. Only the first household has a weight there.
   await page.getByText('140.0 lb').first().waitFor();
   console.log('switched back, without a password');
 }
