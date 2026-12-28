@@ -179,6 +179,11 @@ export class Usage {
     return project !== undefined && isUsageDataOn(project);
   }
 
+  /** The household is being deleted. */
+  clear(householdId: string): Promise<void> {
+    return this.inTurn(() => this.forget(householdId));
+  }
+
   private async forget(householdId: string): Promise<void> {
     const households = await this.load();
     if (households[householdId]) {

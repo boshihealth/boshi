@@ -31,12 +31,13 @@ import {
   IconUsers,
   type Icon,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { useKeepFresh } from './components/keep-fresh.ts';
 import { Logo } from './components/Logo.tsx';
 import { UpdatedNotice } from './components/UpdatedNotice.tsx';
 import { knownHouseholds } from './households/households.ts';
+import { loadMyHouseholds } from './households/linked.ts';
 import { SwitchHouseholdModal } from './households/SwitchHouseholdModal.tsx';
 import { memberDisplayName } from './household.ts';
 import {
@@ -101,6 +102,11 @@ const PAGE_FEATURES = {
 } as const;
 
 function Shell() {
+  const medplum = useMedplum();
+  useEffect(() => {
+    // Links the person's records in all their households, and finishes a hand-over to them.
+    loadMyHouseholds(medplum).catch(() => undefined);
+  }, [medplum]);
   useKeepFresh();
   const { pathname } = useLocation();
   const { tab } = useWhere();

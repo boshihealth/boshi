@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { personIdOf, withPersonId } from '@boshi/fhir-model';
 import type { Patient, Project, ProjectMembership } from '@medplum/fhirtypes';
 import { AccountsError, type Context } from './accounts.ts';
+import { finishHandOver } from './hand-over.ts';
 import { MedplumError, type JsonPatchOperation, type MedplumApi } from './medplum.ts';
 
 /**
@@ -62,6 +63,8 @@ export async function linkPerson(
   api: MedplumApi,
   userRef: string,
   newId: () => string = randomUUID,
+  /** Gives them a new ID even if they have one: nobody else's records may share it any more. */
+  fresh = false,
 ): Promise<{ personId: string | undefined; households: LinkedHousehold[] }> {
   const own = await patientMemberships(api, userRef);
   const found = await Promise.all(
@@ -84,7 +87,7 @@ export async function linkPerson(
   const counts = new Map<string, number>();
   for (const { patient } of linked) {
     const id = personIdOf(patient);
-    if (id) {
+    if (id && !fresh) {
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
   }
@@ -116,6 +119,7 @@ export async function linkPerson(
 /** Someone signed in to a household (admin or not), checked with Medplum. */
 export interface Self {
   householdId: string;
+  membershipId: string;
   userRef: string;
   /** Their own family member here, if their login is linked to one. */
   patientId: string | undefined;
@@ -150,19 +154,25 @@ export async function authorizeSelf(api: MedplumApi, accessToken: string): Promi
   const profile = membership.profile.reference ?? '';
   return {
     householdId: me.projectId,
+    membershipId: me.membershipId,
     userRef: me.userRef,
     patientId: profile.startsWith('Patient/') ? profile.slice('Patient/'.length) : undefined,
   };
 }
 
-/** The person's households, linking their records first. */
+/**
+ * The person's households, linking their records first. The web app asks this whenever it opens a
+ * household, so it is also where a hand-over to them is finished; `tookOver` says that it was.
+ */
 export async function myHouseholds(
   ctx: Context,
   self: Self,
-): Promise<{ households: (LinkedHousehold & { current: boolean })[] }> {
+): Promise<{ households: (LinkedHousehold & { current: boolean })[]; tookOver?: true }> {
+  const tookOver = await finishHandOver(ctx, self);
   const { households } = await linkPerson(ctx.api, self.userRef);
   return {
     households: households.map((h) => ({ ...h, current: h.householdId === self.householdId })),
+    ...(tookOver ? { tookOver } : {}),
   };
 }
 

@@ -27,7 +27,12 @@ export function SettingsPage() {
           <Text c="dimmed">Only a household admin can change the household’s settings.</Text>
         )}
       </div>
-      <HouseholdSettings canEdit={canEdit} />
+      <HouseholdSettings
+        canEdit={canEdit}
+        onUsersChanged={() => {
+          setFamilyKey((k) => k + 1);
+        }}
+      />
       {canEdit && (
         <FamilySettings
           onChanged={() => {

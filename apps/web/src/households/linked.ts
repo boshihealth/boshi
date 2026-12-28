@@ -1,5 +1,6 @@
 import type { MedplumClient } from '@medplum/core';
 import { callAccounts } from '../people/accounts-api.ts';
+import { refreshSession } from '../settings/household.ts';
 
 /**
  * Linked profiles (PRD Data model → Household and people). Someone in several households has one
@@ -21,14 +22,18 @@ export interface MyHousehold {
 
 /**
  * The signed-in person's households, linking their member records first (safe to repeat). Empty
- * if their login isn't linked to a family member anywhere.
+ * if their login isn't linked to a family member anywhere. If the open household was being handed
+ * over to them, this is what makes it theirs.
  */
 export async function loadMyHouseholds(medplum: MedplumClient): Promise<MyHousehold[]> {
-  const { households } = await callAccounts<{ households: MyHousehold[] }>(
-    medplum,
-    'POST',
-    '/me/households',
-  );
+  const { households, tookOver } = await callAccounts<{
+    households: MyHousehold[];
+    tookOver?: boolean;
+  }>(medplum, 'POST', '/me/households');
+  if (tookOver) {
+    // They may have been an ordinary member until now.
+    await refreshSession(medplum);
+  }
   return households;
 }
 

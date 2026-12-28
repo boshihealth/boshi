@@ -85,6 +85,10 @@ async function handle(
       headers: { 'set-cookie': cookie(webOrigin, browser, SIGN_IN_MINUTES * 60) },
     };
   }
+  if (req.method === 'DELETE' && path === '/household') {
+    await connections.forgetHousehold(bearerToken(req));
+    return { route: path, status: 200, body: { ok: true } };
+  }
   const id = /^\/connections\/([A-Za-z0-9-]{1,64})$/.exec(path)?.[1];
   if (req.method === 'DELETE' && id) {
     await connections.disconnect(bearerToken(req), id);

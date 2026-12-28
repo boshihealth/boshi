@@ -129,12 +129,18 @@ export class FakeMedplum implements MedplumApi {
   }
 
   /** Like Medplum: the owner becomes an admin, with a Practitioner profile. */
-  createProject(name: string, ownerRef: string): Promise<Project> {
+  createProject(name: string, ownerRef?: string): Promise<Project> {
     const project = this.put<Project>({
       resourceType: 'Project',
       name,
-      owner: { reference: ownerRef },
+      ...(ownerRef ? { owner: { reference: ownerRef } } : {}),
+      defaultAccessPolicies: [
+        { profileType: 'Admin', accessPolicy: { reference: 'AccessPolicy/admin' } },
+      ],
     });
+    if (!ownerRef) {
+      return Promise.resolve(structuredClone(project));
+    }
     const profile = this.put({ resourceType: 'Practitioner' }, project.id);
     this.put<ProjectMembership>(
       {
@@ -147,6 +153,19 @@ export class FakeMedplum implements MedplumApi {
       project.id,
     );
     return Promise.resolve(structuredClone(project));
+  }
+
+  /** Like Medplum: a project goes with everything in it, but logins belong to the server. */
+  expunge(resourceType: string, id: string): Promise<void> {
+    for (const [key, resource] of this.resources) {
+      if (
+        key === `${resourceType}/${id}` ||
+        (resourceType === 'Project' && resource.meta?.project === id)
+      ) {
+        this.resources.delete(key);
+      }
+    }
+    return Promise.resolve();
   }
 
   version(): Promise<string> {

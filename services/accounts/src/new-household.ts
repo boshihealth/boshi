@@ -12,16 +12,22 @@ export interface NewHousehold {
 /** Medplum's limits for a project's name. */
 const NAME_LENGTH = { min: 4, max: 72 };
 
-export function parseNewHousehold(body: unknown): NewHousehold {
-  const { name, usageData } = (body ?? {}) as Record<string, unknown>;
+export function parseNewName(body: unknown): string {
+  const { name } = (body ?? {}) as Record<string, unknown>;
   const trimmed = typeof name === 'string' ? name.trim() : '';
   if (trimmed.length < NAME_LENGTH.min || trimmed.length > NAME_LENGTH.max) {
     throw new AccountsError(400, 'bad_request', 'Use 4 to 72 characters for the household name.');
   }
+  return trimmed;
+}
+
+export function parseNewHousehold(body: unknown): NewHousehold {
+  const name = parseNewName(body);
+  const { usageData } = body as Record<string, unknown>;
   if (typeof usageData !== 'boolean') {
     throw new AccountsError(400, 'bad_request', 'Say whether to send usage data.');
   }
-  return { name: trimmed, usageData };
+  return { name, usageData };
 }
 
 /**
@@ -43,7 +49,7 @@ export async function createHousehold(
     throw new AccountsError(
       400,
       'bad_request',
-      'Choose which family member you are first, in Settings under People.',
+      'Choose which family member you are first, in Settings under Users.',
     );
   }
 

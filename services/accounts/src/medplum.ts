@@ -1,4 +1,6 @@
 import type {
+  AsyncJob,
+  OperationOutcome,
   Parameters,
   Project,
   ProjectMembership,
@@ -62,8 +64,13 @@ export interface MedplumApi {
   checkPassword(email: string, password: string, projectId: string): Promise<boolean>;
   /** Medplum's `User/$update-email`, sending no email. Signs the person out everywhere. */
   updateEmail(userId: string, email: string): Promise<void>;
-  /** Medplum's `Project/$init`: a new project with this login as its owner and admin. */
-  createProject(name: string, ownerRef: string): Promise<Project>;
+  /** Medplum's `Project/$init`: a new project, with this login (if any) as its owner and admin. */
+  createProject(name: string, ownerRef?: string): Promise<Project>;
+  /**
+   * Medplum's `$expunge`: deletes for good, with every earlier version. For a Project that is
+   * everything in it, files included, and can take minutes: this waits until it has finished.
+   */
+  expunge(resourceType: Resource['resourceType'], id: string): Promise<void>;
   /** Medplum's version, like "5.3.1", or "unknown". */
   version(): Promise<string>;
   /** Medplum's invite (`admin/projects/:id/invite`): makes or finds the login, adds the membership. */
@@ -71,6 +78,8 @@ export interface MedplumApi {
 }
 
 type Fetch = typeof fetch;
+
+const EXPUNGE_WAIT_MS = 60 * 60_000;
 
 interface Token {
   value: string;
@@ -86,10 +95,18 @@ export class HttpMedplum implements MedplumApi {
   private readonly clientId: string;
   private readonly clientSecret: string;
   private readonly fetchFn: Fetch;
+  private readonly pollMs: number;
   private token: Token | undefined;
   private pendingToken: Promise<Token> | undefined;
 
-  constructor(options: { baseUrl: string; clientId: string; clientSecret: string; fetch?: Fetch }) {
+  constructor(options: {
+    baseUrl: string;
+    clientId: string;
+    clientSecret: string;
+    fetch?: Fetch;
+    pollMs?: number;
+  }) {
+    this.pollMs = options.pollMs ?? 1000;
     this.baseUrl = options.baseUrl;
     this.clientId = options.clientId;
     this.clientSecret = options.clientSecret;
@@ -194,13 +211,13 @@ export class HttpMedplum implements MedplumApi {
     });
   }
 
-  async createProject(name: string, ownerRef: string): Promise<Project> {
+  async createProject(name: string, ownerRef?: string): Promise<Project> {
     // The project comes back directly or wrapped in Parameters.
     const result = await this.request<Project | Parameters>('POST', 'fhir/R4/Project/$init', {
       resourceType: 'Parameters',
       parameter: [
         { name: 'name', valueString: name },
-        { name: 'owner', valueReference: { reference: ownerRef } },
+        ...(ownerRef ? [{ name: 'owner', valueReference: { reference: ownerRef } }] : []),
       ],
     });
     const project =
@@ -211,6 +228,34 @@ export class HttpMedplum implements MedplumApi {
       throw new MedplumError(502, 'Medplum did not return the new project.');
     }
     return project;
+  }
+
+  async expunge(resourceType: string, id: string): Promise<void> {
+    const outcome = await this.request<OperationOutcome | undefined>(
+      'POST',
+      `fhir/R4/${resourceType}/${encodeURIComponent(id)}/$expunge`,
+      {},
+    );
+    if (resourceType !== 'Project') {
+      return;
+    }
+    // Done in the background: the answer has the job's address, ending in "job/<id>/status".
+    const job = /\/job\/([A-Za-z0-9-]+)\/status$/.exec(outcome?.issue[0]?.diagnostics ?? '')?.[1];
+    if (!job) {
+      throw new MedplumError(502, 'Medplum did not start deleting.');
+    }
+    for (const until = Date.now() + EXPUNGE_WAIT_MS; Date.now() < until;) {
+      const { status } = await this.request<AsyncJob>('GET', `fhir/R4/job/${job}/status`);
+      if (status === 'completed') {
+        return;
+      }
+      // Medplum answers "OK" for these too.
+      if (status === 'error' || status === 'cancelled') {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, this.pollMs));
+    }
+    throw new MedplumError(502, 'Medplum did not finish deleting.');
   }
 
   invite(projectId: string, body: InviteBody): Promise<ProjectMembership> {

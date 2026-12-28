@@ -291,6 +291,32 @@ export class Connections {
     });
   }
 
+  /** The household is being deleted: drops its portals, and the connector's own login there. */
+  async forgetHousehold(token: string): Promise<void> {
+    const householdId = await this.authorize(token);
+    for (const [state, signIn] of this.pending) {
+      if (signIn.householdId === householdId) {
+        this.pending.delete(state);
+      }
+    }
+    const { store } = this.options;
+    const mine = (c: Connection) => c.householdId === householdId;
+    for (const { id } of store?.read().connections.filter(mine) ?? []) {
+      this.syncs.get(id)?.stop.abort();
+      this.syncs.delete(id);
+      this.nights.delete(id);
+    }
+    await store?.update((data) => {
+      // Still needed if the household isn't deleted after all.
+      data.connections.filter(mine).forEach((c) => {
+        rememberKind(data, c);
+      });
+      data.connections = data.connections.filter((c) => !mine(c));
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+      delete data.logins[householdId];
+    });
+  }
+
   /**
    * Starts bringing in a connected member's records, and returns at once: it can take minutes.
    * `list` tells how it is going. Asking again while it runs changes nothing.

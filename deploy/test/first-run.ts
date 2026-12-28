@@ -5,7 +5,8 @@
 //   node deploy/test/first-run.ts check   sign in again and find all of it
 //   node deploy/test/first-run.ts delete  delete a family member, and only their records
 //   node deploy/test/first-run.ts second  make a second household, and switch back
-//   node deploy/test/first-run.ts login   change the email and password (last: the old ones stop)
+//   node deploy/test/first-run.ts manage  make one for someone else, delete it, hand over the second
+//   node deploy/test/first-run.ts login   change the email and password, then delete the last household
 //
 // Needs BOSHI_TEST_URL, BOSHI_TEST_EMAIL and BOSHI_TEST_PASSWORD, and Google Chrome. If something
 // goes wrong, a screenshot is left in the folder BOSHI_TEST_SHOTS names.
@@ -241,6 +242,87 @@ async function fixInvite(page: Page): Promise<void> {
   console.log('changed the email of someone invited');
 }
 
+const openSettings = (page: Page) => page.goto(`${url}/settings`);
+
+async function deleteHousehold(page: Page, name: string): Promise<void> {
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Delete household' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(`Type ${name} to confirm`).fill(name);
+  await dialog.getByRole('button', { name: 'Delete for good' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).waitFor();
+}
+
+/** Someone else, on their own device, opening the link they were sent. */
+async function openLink(link: string, password: string): Promise<Page> {
+  const theirs = await newPage();
+  await theirs.goto(link);
+  await theirs.getByLabel('New password').fill(password);
+  await theirs.getByLabel('Type it again').fill(password);
+  await theirs.getByRole('button', { name: 'Save and sign in' }).click();
+  await theirs.getByText('Quick log').waitFor();
+  return theirs;
+}
+
+async function manageHouseholds(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog');
+  const link = dialog.getByLabel('Link', { exact: true });
+  const mei = { email: 'mei.kim@example.org', password: randomBytes(18).toString('base64url') };
+  const closeDialog = async () => {
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+  };
+
+  await letSignInsRest(page);
+  await signIn(page);
+  await page.getByRole('button', { name: /Lee Family/ }).click();
+  await page.getByText('Quick log').waitFor();
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Add new household' }).click();
+  await dialog.getByText('For someone else').click();
+  await dialog.getByLabel('Household name').fill('Kim Family');
+  await dialog.getByLabel('Their first name').fill('Mei');
+  await dialog.getByLabel('Their last name').fill('Kim');
+  await dialog.getByLabel('Their email').fill(mei.email);
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  const meis = await openLink(await link.inputValue(), mei.password);
+  await closeDialog();
+  const seen = JSON.parse((await ask(meis, '/fhir/R4/Patient')).text) as { entry?: unknown[] };
+  expectThat(seen.entry?.length === 1, 'only Mei is in Mei’s household');
+  await openSettings(meis);
+  await meis.getByRole('button', { name: 'Hand over household' }).waitFor();
+  console.log('made a household for someone else, who runs it');
+
+  await deleteHousehold(meis, 'Kim Family');
+  await signIn(meis, mei);
+  await meis.getByText(/invalid|not found/i).waitFor();
+  await meis.context().close();
+  console.log('deleted it, with the login used only there');
+
+  await letSignInsRest(page);
+  await page.getByRole('button', { name: 'Hand over household' }).click();
+  await dialog.getByLabel('Who takes over?').selectOption({ label: 'Jane Doe' });
+  await dialog.getByLabel('Their email').fill('jane.lee@example.org');
+  await dialog.getByRole('button', { name: 'Hand over', exact: true }).click();
+  const handOver = await link.inputValue();
+  await closeDialog();
+  await page.getByText('Being handed over to Jane Doe').waitFor();
+  expectThat((await ask(page, '/fhir/R4/Patient')).status === 200, 'nothing has changed yet');
+
+  const janes = await openLink(handOver, randomBytes(18).toString('base64url'));
+  await openSettings(janes);
+  await janes.getByRole('button', { name: 'Hand over household' }).waitFor();
+  expectThat((await ask(page, '/fhir/R4/Patient')).status === 401, 'the earlier admin is out');
+  await janes.context().close();
+  // Only the first household is left, so Boshi doesn't ask which.
+  const again = await newPage();
+  await signIn(again);
+  await again.getByText('Quick log').waitFor();
+  await again.getByText('Doe Family').first().waitFor();
+  await again.context().close();
+  console.log('handed over the second household');
+}
+
 async function changeLogin(page: Page): Promise<void> {
   const old = { email: need('BOSHI_TEST_EMAIL'), password: need('BOSHI_TEST_PASSWORD') };
   const email = 'jane.doe+new@example.org';
@@ -253,8 +335,6 @@ async function changeLogin(page: Page): Promise<void> {
 
   await letSignInsRest(page);
   await signIn(page);
-  // In two households now, so Boshi asks which.
-  await page.getByRole('button', { name: /Doe Family/ }).click();
   await page.getByText('Quick log').waitFor();
   await page.goto(`${url}/settings`);
   await fixInvite(page);
@@ -291,9 +371,15 @@ async function changeLogin(page: Page): Promise<void> {
   await signIn(page, old);
   await page.getByText('Email or password is invalid').waitFor();
   await signIn(page, { email, password });
-  await page.getByRole('button', { name: /Doe Family/ }).click();
   await page.getByText('Quick log').waitFor();
   console.log('the old login stopped working, and the new one works');
+
+  await deleteHousehold(page, 'Doe Family');
+  await letSignInsRest(page);
+  // Jane set up the server, so Jane can start again. Someone else's household is still there.
+  await signIn(page, { email, password });
+  await page.getByText('Welcome to Boshi Health').waitFor();
+  console.log('deleted the last household of whoever runs the server, and setup is back');
 }
 
 const modes = {
@@ -301,6 +387,7 @@ const modes = {
   check,
   delete: deleteJohn,
   second: secondHousehold,
+  manage: manageHouseholds,
   login: changeLogin,
 };
 const isMode = (name: string | undefined): name is keyof typeof modes =>
@@ -309,8 +396,13 @@ if (!isMode(mode)) {
   throw new Error(`Say one of: ${Object.keys(modes).join(', ')}.`);
 }
 const browser = await chromium.launch({ channel: 'chrome' });
-const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
-page.setDefaultTimeout(60_000);
+/** A separate device: its own sign-in. */
+async function newPage(): Promise<Page> {
+  const opened = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
+  opened.setDefaultTimeout(60_000);
+  return opened;
+}
+const page = await newPage();
 try {
   await modes[mode](page);
 } catch (err) {

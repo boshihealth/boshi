@@ -174,6 +174,13 @@ export const AccessPolicyTags = {
 export const USAGE_DATA_EXTENSION_URL = `${BOSHI_FHIR_BASE}/StructureDefinition/usage-data`;
 
 /** The minimal shape of a FHIR resource with extensions, so this package needs no FHIR types. */
+/**
+ * Extension on a login (Medplum's User) whose household is being handed to someone else, until that
+ * person opens it. Kept on the login because only the server's admin can change one: on the
+ * household itself, any of its admins could write it.
+ */
+export const HAND_OVER_EXTENSION_URL = `${BOSHI_FHIR_BASE}/StructureDefinition/household-hand-over`;
+
 export interface HasExtensions {
   readonly extension?: readonly { readonly url: string; readonly valueBoolean?: boolean }[];
 }

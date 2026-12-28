@@ -87,6 +87,12 @@ That login only exists if Medplum first started without `BOSHI_ADMIN_EMAIL` and 
 
 One server can hold several households, such as two related families, or a made-up one for trying things out. **Add new household**, under Household in Settings, makes one. Whoever creates it is its admin and first member, with the same login, name and birth date. Each household has its own members, records, patient portals and people who can sign in, and **Switch household**, there or in the settings menu, moves between them. A backup covers them all.
 
+Also under Household in Settings:
+
+- **For someone else:** whoever set up the server can also add a household they won't be in, under **Add new household**. They get a link to send to its admin. If the link is lost, filling in the same household name and email again makes a new one.
+- **Hand over household:** whoever set up a household can make another family member its admin, with a login of their own. Nothing changes until that person first opens the household; then the earlier admin's access ends. Whoever set up the server keeps their own login and still runs the server. If they have no household left, signing in starts setup again.
+- **Delete household:** any of its admins can delete it for good, after typing its name: every record and file, its portal connections, and the logins used nowhere else. Backups made earlier still have it.
+
 ## Accounts service (invites, emails and password resets)
 
 `accounts` is a small Boshi service (`services/accounts`, built from its Dockerfile by `docker compose up -d --build`). Household admins use it, from **Settings → Users**, to invite someone, send an invite again, change someone's email address, or reset their password. Invites and resets give a one-time link to send by text or chat; nothing is emailed.

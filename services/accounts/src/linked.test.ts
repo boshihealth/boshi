@@ -109,6 +109,7 @@ describe('authorizeSelf', () => {
     const self = await authorizeSelf(w.medplum, 'dan-doe-token');
     expect(self).toEqual({
       householdId: 'doe',
+      membershipId: w.danInDoe.id,
       userRef: 'User/dan',
       patientId: w.danInDoe.profile.reference?.slice('Patient/'.length),
     });

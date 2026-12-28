@@ -9,7 +9,13 @@ import { SettingsSection } from './SettingsSection.tsx';
 import { countUse } from '../../settings/usage.ts';
 
 /** The household's name, and links to others. Admins can rename it; everyone else sees it. */
-export function HouseholdSettings({ canEdit }: { canEdit: boolean }) {
+export function HouseholdSettings({
+  canEdit,
+  onUsersChanged,
+}: {
+  canEdit: boolean;
+  onUsersChanged?: () => void;
+}) {
   const medplum = useMedplum();
   const currentName = medplum.getProject()?.name ?? '';
   const [name, setName] = useState(currentName);
@@ -75,7 +81,7 @@ export function HouseholdSettings({ canEdit }: { canEdit: boolean }) {
           </Button>
         </Group>
       </form>
-      <HouseholdLinks />
+      <HouseholdLinks isAdmin onUsersChanged={onUsersChanged} />
     </SettingsSection>
   );
 }

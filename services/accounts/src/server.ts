@@ -10,6 +10,9 @@ import {
   resetPassword,
   type Context,
 } from './accounts.ts';
+import { deleteHousehold, parseHouseholdName } from './delete-household.ts';
+import { cancelHandOver, handOverStatus, parseHandOver, startHandOver } from './hand-over.ts';
+import { createHouseholdFor, parseHouseholdForOther } from './household-for-other.ts';
 import { authorizeSelf, myHouseholds, runsServer, syncMyDetails } from './linked.ts';
 import { changeMyEmail, changeTheirEmail, parseEmail, parseEmailChange } from './login-email.ts';
 import { MedplumError } from './medplum.ts';
@@ -84,6 +87,61 @@ const routes: Route[] = [
       const self = await authorizeSelf(ctx.api, bearerToken(req));
       const input = parseNewHousehold(await readJsonBody(req));
       return { status: 200, body: await createHousehold(ctx, self, input) };
+    },
+  },
+  {
+    // A household for someone else, who gets a link. Only for whoever runs the server.
+    method: 'POST',
+    pattern: /^\/me\/households\/for-other$/,
+    name: 'POST /me/households/for-other',
+    write: true,
+    handler: async (ctx, req) => {
+      const self = await authorizeSelf(ctx.api, bearerToken(req));
+      const input = parseHouseholdForOther(await readJsonBody(req));
+      return { status: 200, body: await createHouseholdFor(ctx, self, input) };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/household\/hand-over$/,
+    name: 'GET /household/hand-over',
+    write: false,
+    handler: async (ctx, req) => {
+      const caller = await authorizeCaller(ctx.api, bearerToken(req));
+      return { status: 200, body: await handOverStatus(ctx, caller) };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/household\/hand-over$/,
+    name: 'POST /household/hand-over',
+    write: true,
+    handler: async (ctx, req) => {
+      const caller = await authorizeCaller(ctx.api, bearerToken(req));
+      const input = parseHandOver(await readJsonBody(req));
+      return { status: 200, body: await startHandOver(ctx, caller, input) };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/household\/hand-over\/cancel$/,
+    name: 'POST /household/hand-over/cancel',
+    write: true,
+    handler: async (ctx, req) => {
+      await cancelHandOver(ctx, await authorizeCaller(ctx.api, bearerToken(req)));
+      return { status: 200, body: { ok: true } };
+    },
+  },
+  {
+    // Everything in the household, for good.
+    method: 'POST',
+    pattern: /^\/household\/delete$/,
+    name: 'POST /household/delete',
+    write: true,
+    handler: async (ctx, req) => {
+      const caller = await authorizeCaller(ctx.api, bearerToken(req));
+      const name = parseHouseholdName(await readJsonBody(req));
+      return { status: 200, body: await deleteHousehold(ctx, caller, name) };
     },
   },
   {

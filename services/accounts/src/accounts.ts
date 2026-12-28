@@ -3,6 +3,7 @@ import type {
   AccessPolicy,
   Login,
   Patient,
+  Project,
   ProjectMembership,
   ProjectMembershipAccess,
   ProjectMembershipAccessParameter,
@@ -118,7 +119,7 @@ export async function listLogins(ctx: Context, caller: Caller): Promise<LoginSta
       _count: '200',
     })
   ).filter((m) => isPersonMembership(m) && m.active !== false);
-  const adminOf = await adminHouseholds(ctx.api, caller);
+  const adminOf = await adminHouseholds(ctx.api, caller.userRef);
   return Promise.all(
     memberships.map(async (membership): Promise<LoginStatus> => {
       const userRef = membership.user.reference ?? '';
@@ -268,10 +269,25 @@ export async function createInvite(
     throw new AccountsError(409, 'conflict', 'This family member already has a login.');
   }
   await checkPolicies(api, caller, input.access);
+  return sendInvite(ctx, caller.householdId, await adminHouseholds(api, caller.userRef), input);
+}
 
+/**
+ * The invite itself, for a member and household already checked. `adminOf`: the households (as
+ * "Project/…") the inviter answers for; a link is only made for a login that is in no others.
+ */
+export async function sendInvite(
+  ctx: Context,
+  householdId: string,
+  adminOf: ReadonlySet<string>,
+  input: InviteRequest,
+  /** False while the member is still someone else's own record too (see hand-over.ts). */
+  linkRecords = true,
+): Promise<InviteResult> {
+  const { api } = ctx;
   let membership: ProjectMembership;
   try {
-    membership = await api.invite(caller.householdId, {
+    membership = await api.invite(householdId, {
       resourceType: 'Patient',
       scope: 'server',
       firstName: input.firstName,
@@ -302,12 +318,13 @@ export async function createInvite(
   const userRef = membership.user.reference ?? '';
   // Someone already in another household is the same person here. Best effort: if it fails,
   // their next visit links them (see myHouseholds).
-  await linkPerson(api, userRef).catch(() => undefined);
+  if (linkRecords) {
+    await linkPerson(api, userRef).catch(() => undefined);
+  }
   const state = await loginState(ctx, userRef);
   if (state.joined) {
     return { kind: 'existing', membershipId };
   }
-  const adminOf = await adminHouseholds(api, caller);
   if (!(await managesEveryHousehold(api, userRef, adminOf))) {
     return { kind: 'pending-elsewhere', membershipId };
   }
@@ -325,8 +342,7 @@ export async function createInvite(
       link: buildLink(ctx.webOrigin, usable.id, usable.secret, input.email, usable.expiresAt ?? ''),
     };
   }
-  const link = await newPasswordLink(ctx, userRef, 'invite');
-  return { kind: 'link', membershipId, link };
+  return { kind: 'link', membershipId, link: await newPasswordLink(ctx, userRef, 'invite') };
 }
 
 /** A new invite link for someone who hasn't joined yet; any earlier links stop working. */
@@ -388,28 +404,36 @@ export async function loadTarget(
   return { membership, userRef: membership.user.reference ?? '' };
 }
 
-function isPersonMembership(m: ProjectMembership): boolean {
+export function isPersonMembership(m: ProjectMembership): boolean {
   return (
     !!m.user.reference?.startsWith('User/') &&
     ['Patient/', 'Practitioner/', 'RelatedPerson/'].some((t) => m.profile.reference?.startsWith(t))
   );
 }
 
-/** The households (as "Project/…") the caller is an active admin of. */
-async function adminHouseholds(api: MedplumApi, caller: Caller): Promise<Set<string>> {
+/** The household's own access policy for admins, which every admin made by Boshi has. */
+export function adminAccess(project: Project | undefined): ProjectMembershipAccess[] {
+  const policy = project?.defaultAccessPolicies?.find(
+    (p) => p.profileType === 'Admin',
+  )?.accessPolicy;
+  return policy ? [{ policy }] : [];
+}
+
+/** The households (as "Project/…") a login is an active admin of. */
+export async function adminHouseholds(api: MedplumApi, userRef: string): Promise<Set<string>> {
   const mine = await api.search<ProjectMembership>('ProjectMembership', {
-    user: caller.userRef,
+    user: userRef,
     _count: '100',
   });
   return new Set(
     mine
-      .filter((m) => m.admin === true && m.active !== false && m.user.reference === caller.userRef)
+      .filter((m) => m.admin === true && m.active !== false && m.user.reference === userRef)
       .map((m) => m.project.reference ?? ''),
   );
 }
 
 /** Whether every household the login belongs to is one the caller is an admin of. */
-async function managesEveryHousehold(
+export async function managesEveryHousehold(
   api: MedplumApi,
   userRef: string,
   adminOf: ReadonlySet<string>,
@@ -428,7 +452,7 @@ export async function assertManagesEveryHousehold(
   caller: Caller,
   userRef: string,
 ): Promise<void> {
-  if (!(await managesEveryHousehold(api, userRef, await adminHouseholds(api, caller)))) {
+  if (!(await managesEveryHousehold(api, userRef, await adminHouseholds(api, caller.userRef)))) {
     throw new AccountsError(
       403,
       'other_household',
@@ -463,7 +487,7 @@ interface LoginState {
  * Whether the login has joined: Medplum marks the email verified when a password is set with a
  * link; logins from before (set with Boshi's old one-time code) count once they've signed in.
  */
-async function loginState(ctx: Context, userRef: string): Promise<LoginState> {
+export async function loginState(ctx: Context, userRef: string): Promise<LoginState> {
   const { api } = ctx;
   const now = nowOf(ctx);
   const [user, requests] = await Promise.all([
@@ -498,6 +522,27 @@ async function hasSignedIn(api: MedplumApi, userRef: string): Promise<boolean> {
   return logins.some((l) => l.granted === true && l.authMethod !== 'client');
 }
 
+/**
+ * Ends the sessions of an access that is gone. Medplum refuses them anyway, but with an answer that
+ * leaves an open Boshi showing errors; this one takes it back to the sign-in page.
+ */
+export async function endSessions(
+  api: MedplumApi,
+  userRef: string,
+  of: (login: Login) => boolean,
+): Promise<void> {
+  const logins = await api.search<Login>('Login', {
+    user: userRef,
+    _sort: '-_lastUpdated',
+    _count: '1000',
+  });
+  for (const login of logins) {
+    if (login.id && !login.revoked && of(login)) {
+      await api.patch('Login', login.id, [{ op: 'add', path: '/revoked', value: true }]);
+    }
+  }
+}
+
 /** When the request stops working, or undefined if it already has (used or expired). */
 function usableUntil(request: UserSecurityRequest, now: Date): string | undefined {
   if (request.used || !request.expiresAt) {
@@ -511,7 +556,7 @@ function usableUntil(request: UserSecurityRequest, now: Date): string | undefine
  * links are marked used first, so only the newest works. Medplum's `/auth/setpassword` checks the
  * secret, `used`, the type (not `verify-email`) and `expiresAt`.
  */
-async function newPasswordLink(
+export async function newPasswordLink(
   ctx: Context,
   userRef: string,
   type: 'invite' | 'reset',

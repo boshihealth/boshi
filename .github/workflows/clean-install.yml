@@ -91,7 +91,10 @@ jobs:
       - name: Make a second household, and switch back
         run: node test/first-run.ts second
 
-      - name: Change the email and password
+      - name: Make a household for someone else, delete it, and hand over the second
+        run: node test/first-run.ts manage
+
+      - name: Change the email and password, and delete the last household
         run: node test/first-run.ts login
 
       - name: What went wrong

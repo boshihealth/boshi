@@ -125,6 +125,10 @@ export const setNightlyUpdates = (
 export const disconnectPortal = (medplum: MedplumClient, id: string): Promise<unknown> =>
   callBoshiService(medplum, CONNECTOR, 'DELETE', `/connections/${encodeURIComponent(id)}`);
 
+/** For a household about to be deleted: disconnects every portal in it. */
+export const forgetPortals = (medplum: MedplumClient): Promise<unknown> =>
+  callBoshiService(medplum, CONNECTOR, 'DELETE', '/household');
+
 /** Leaves Boshi for the portal's own sign-in page, which sends the person back to Settings. */
 export function openPortal(url: string): void {
   window.location.assign(url);

@@ -148,7 +148,7 @@ export function whyCannotRemove(person: Person, people: readonly Person[]): stri
     return "You can't remove yourself.";
   }
   if (person.isOwner) {
-    return 'The person who set up this household always has access.';
+    return 'The person who set up this household has access until they hand it over.';
   }
   if (person.admin && people.filter((p) => p.admin).length <= 1) {
     return 'The household needs at least one admin.';

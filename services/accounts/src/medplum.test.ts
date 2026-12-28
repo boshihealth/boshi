@@ -133,6 +133,38 @@ describe('HttpMedplum.checkPassword', () => {
   });
 });
 
+describe('expunge', () => {
+  /** Medplum answers "OK" for a job that failed too: only its status says so. */
+  async function expungeProject(statuses: string[]) {
+    const jobUrls: string[] = [];
+    const fetchFn = vi.fn((input: string | URL | Request) => {
+      const url = urlOf(input);
+      if (url.endsWith('oauth2/token')) {
+        return Promise.resolve(json(200, { access_token: 'admin-token' }));
+      }
+      if (url.endsWith('/$expunge')) {
+        const diagnostics = 'https://boshi.example/fhir/R4/job/job-1/status';
+        return Promise.resolve(json(202, { issue: [{ diagnostics }] }));
+      }
+      jobUrls.push(url);
+      return Promise.resolve(json(200, { status: statuses.shift() }));
+    });
+    const options = { baseUrl: 'http://medplum:8103/', clientId: 'c', clientSecret: 's' };
+    await new HttpMedplum({ ...options, fetch: fetchFn, pollMs: 0 }).expunge('Project', 'doe');
+    return jobUrls;
+  }
+
+  it('waits until a project is gone, asking at its own address for Medplum', async () => {
+    expect(await expungeProject(['accepted', 'active', 'completed'])).toEqual(
+      Array(3).fill('http://medplum:8103/fhir/R4/job/job-1/status'),
+    );
+  });
+
+  it('says when it stopped with an error', async () => {
+    await expect(expungeProject(['active', 'error'])).rejects.toThrow(/did not finish/);
+  });
+});
+
 describe('readConfig', () => {
   const env = {
     BOSHI_ACCOUNTS_MEDPLUM_URL: 'http://medplum-server:8103',

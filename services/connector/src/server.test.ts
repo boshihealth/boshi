@@ -406,6 +406,27 @@ describe('connecting a portal', () => {
     expect((await remove('ann')).status).toBe(200);
     expect(store.read().connections).toEqual([]);
   });
+
+  it('forgets a household that is being deleted, and no other', async () => {
+    const app = await start();
+    const { cookie, state } = await app.begin();
+    await app.back({ state, code: 'good-code' }, cookie);
+    const half = await app.begin('sam');
+    const forget = (token: string) =>
+      app.call('/household', { method: 'DELETE', headers: app.as(token) });
+    expect((await forget('bob')).status).toBe(403);
+    expect((await forget('rae')).status).toBe(200);
+    expect(store.read().connections).toHaveLength(1);
+    expect((await forget('ann')).status).toBe(200);
+    expect(store.read().connections).toEqual([]);
+    expect(store.read().logins).toEqual({});
+    // A sign-in that was still open at the portal can't bring it back.
+    network.portalPatient = 'portal-2';
+    expect(await app.back({ state: half.state, code: 'good-code' }, half.cookie)).not.toBe(
+      'connected',
+    );
+    expect(store.read().connections).toEqual([]);
+  });
 });
 
 describe('bringing records in', () => {

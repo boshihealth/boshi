@@ -1,4 +1,13 @@
-import { Alert, Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Group,
+  PasswordInput,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -6,18 +15,65 @@ import { Modal } from '../components/Popup.tsx';
 import { validateHouseholdName } from '../household.ts';
 import { UsageDataSwitch } from '../settings/UsageDataDetails.tsx';
 import { flushUsage } from '../settings/usage.ts';
+import { ForOtherForm } from './ForOtherForm.tsx';
 import { createHousehold } from './linked.ts';
 import { openWithPassword } from './open-with-password.ts';
 
 interface NewHouseholdModalProps {
+  /** Whether they may also add one for someone else: only whoever runs the server. */
+  forOthers?: boolean;
+  onClose: () => void;
+}
+
+/** Starts another household on this server. Mount it only while it is open. */
+export function NewHouseholdModal({ forOthers = false, onClose }: NewHouseholdModalProps) {
+  const [who, setWho] = useState('me');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal
+      opened
+      onClose={() => {
+        if (!busy) {
+          onClose();
+        }
+      }}
+      title="Add new household"
+      centered
+    >
+      <Stack>
+        {forOthers && (
+          <SegmentedControl
+            aria-label="Who is it for?"
+            fullWidth
+            value={who}
+            disabled={busy}
+            data={[
+              { value: 'me', label: 'For me' },
+              { value: 'other', label: 'For someone else' },
+            ]}
+            onChange={setWho}
+          />
+        )}
+        {who === 'me' ? (
+          <ForMeForm onBusy={setBusy} onClose={onClose} />
+        ) : (
+          <ForOtherForm onBusy={setBusy} onClose={onClose} />
+        )}
+      </Stack>
+    </Modal>
+  );
+}
+
+interface ForMeFormProps {
+  onBusy: (busy: boolean) => void;
   onClose: () => void;
 }
 
 /**
- * Starts another household on this server, then opens it. Mount it only while it is open. The
- * password is for signing in to the new one: Medplum can't move a login between households.
+ * One for the signed-in person, which is then opened. The password is for signing in to it: Medplum
+ * can't move a login between households.
  */
-export function NewHouseholdModal({ onClose }: NewHouseholdModalProps) {
+function ForMeForm({ onBusy, onClose }: ForMeFormProps) {
   const medplum = useMedplum();
   const navigate = useNavigate();
   const [name, setName] = useState('');
@@ -37,6 +93,7 @@ export function NewHouseholdModal({ onClose }: NewHouseholdModalProps) {
       return;
     }
     setBusy(true);
+    onBusy(true);
     setError(undefined);
     let id = createdId;
     try {
@@ -58,65 +115,55 @@ export function NewHouseholdModal({ onClose }: NewHouseholdModalProps) {
             : `${name.trim()} is ready, but it couldn’t be opened. Please try again.`,
       );
       setBusy(false);
+      onBusy(false);
     }
   }
 
   return (
-    <Modal
-      opened
-      onClose={() => {
-        if (!busy) {
-          onClose();
-        }
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run();
       }}
-      title="Add new household"
-      centered
     >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run();
-        }}
-      >
-        <Stack>
-          <Text size="sm">
-            You’ll be its admin and first member, with the same name and birth date as here. Health
-            records aren’t copied, and only people you invite there can see it.
-          </Text>
-          <TextInput
-            label="Household name"
-            withAsterisk
-            value={name}
-            disabled={busy || !!createdId}
-            error={showErrors ? nameError : undefined}
-            onChange={(e) => {
-              setName(e.currentTarget.value);
-            }}
-          />
-          {!createdId && <UsageDataSwitch checked={usageData} onChange={setUsageData} />}
-          <PasswordInput
-            label="Your password"
-            description="To open the new household on this device."
-            withAsterisk
-            autoComplete="current-password"
-            value={password}
-            disabled={busy}
-            error={showErrors ? passwordError : undefined}
-            onChange={(e) => {
-              setPassword(e.currentTarget.value);
-            }}
-          />
-          {error && <Alert color="red">{error}</Alert>}
-          <Group justify="flex-end">
-            <Button variant="default" onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={busy}>
-              {createdId ? 'Open it' : 'Create and open'}
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Modal>
+      <Stack>
+        <Text size="sm">
+          You’ll be its admin and first member, with the same name and birth date as here. Health
+          records aren’t copied, and only people you invite there can see it.
+        </Text>
+        <TextInput
+          label="Household name"
+          withAsterisk
+          value={name}
+          disabled={busy || !!createdId}
+          error={showErrors ? nameError : undefined}
+          onChange={(e) => {
+            setName(e.currentTarget.value);
+          }}
+        />
+        {!createdId && <UsageDataSwitch checked={usageData} onChange={setUsageData} />}
+        <PasswordInput
+          label="Your password"
+          description="To open the new household on this device."
+          withAsterisk
+          autoComplete="current-password"
+          value={password}
+          disabled={busy}
+          error={showErrors ? passwordError : undefined}
+          onChange={(e) => {
+            setPassword(e.currentTarget.value);
+          }}
+        />
+        {error && <Alert color="red">{error}</Alert>}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={busy}>
+            {createdId ? 'Open it' : 'Create and open'}
+          </Button>
+        </Group>
+      </Stack>
+    </form>
   );
 }
