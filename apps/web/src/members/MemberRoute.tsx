@@ -1,8 +1,8 @@
 import { Alert, Button, Loader, Stack } from '@mantine/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { useEffect } from 'react';
-import { Link, Outlet, useOutletContext, useParams } from 'react-router';
-import { useMembers } from './MembersContext.tsx';
+import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
+import { CURRENT_MEMBER, MEMBER_TABS, memberTabPath, useMembers } from './MembersContext.tsx';
 
 /**
  * Wraps every member tab (/members/:id/...): finds the member, remembers them as the current
@@ -10,7 +10,8 @@ import { useMembers } from './MembersContext.tsx';
  */
 export function MemberRoute() {
   const { id } = useParams();
-  const { members, error, setCurrentMemberId } = useMembers();
+  const { pathname } = useLocation();
+  const { members, error, currentMemberId, setCurrentMemberId } = useMembers();
   const member = members?.find((m) => m.id === id);
 
   useEffect(() => {
@@ -24,6 +25,10 @@ export function MemberRoute() {
   }
   if (!members) {
     return <Loader />;
+  }
+  if (id === CURRENT_MEMBER) {
+    const tab = MEMBER_TABS.find((t) => pathname.endsWith(`/${t}`)) ?? 'summary';
+    return <Navigate to={currentMemberId ? memberTabPath(tab, currentMemberId) : '/'} replace />;
   }
   if (!member) {
     return (

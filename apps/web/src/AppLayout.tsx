@@ -40,6 +40,7 @@ import { knownHouseholds } from './households/households.ts';
 import { SwitchHouseholdModal } from './households/SwitchHouseholdModal.tsx';
 import { memberDisplayName } from './household.ts';
 import {
+  CURRENT_MEMBER,
   MEMBER_TABS,
   MembersProvider,
   memberTabPath,
@@ -74,7 +75,8 @@ function useWhere(): { tab: MemberTab | 'home' | undefined; memberId: string | u
     return { tab: 'home', memberId: undefined };
   }
   const tab = MEMBER_TABS.find((t) => t === match?.params.tab);
-  return { tab, memberId: match?.params.id };
+  const memberId = match?.params.id;
+  return { tab, memberId: memberId === CURRENT_MEMBER ? undefined : memberId };
 }
 
 /** The frame around every signed-in page. */

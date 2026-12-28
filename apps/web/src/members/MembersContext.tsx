@@ -115,7 +115,13 @@ export function useMembers(): MembersState {
   return state;
 }
 
-/** The link for a member tab, for the given member (or the current one); Home if there is none. */
+/** Stands in for a member's ID in links made before the family has loaded. */
+export const CURRENT_MEMBER = 'current';
+
+/**
+ * The link for a member tab. Without a member, because the family hasn't loaded yet, it still opens
+ * the tab, and MemberRoute moves on to the current member once it knows who that is.
+ */
 export function memberTabPath(tab: MemberTab, memberId: string | undefined): string {
-  return memberId ? `/members/${memberId}/${tab}` : '/';
+  return `/members/${memberId ?? CURRENT_MEMBER}/${tab}`;
 }
