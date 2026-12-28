@@ -173,11 +173,16 @@ function withJohn(medplum: MedplumClient, joinedJane = false) {
 }
 
 describe('PeopleSettings', () => {
-  it('tells people who are not admins that only admins manage people', () => {
+  it('shows people who are not admins only their own login', async () => {
     const medplum = new MockClient();
+    vi.spyOn(medplum, 'get').mockResolvedValue({ user: { email: 'sam@example.com' } });
     vi.spyOn(medplum, 'isProjectAdmin').mockReturnValue(false);
     renderWithProviders(<PeopleSettings />, { medplum });
     expect(screen.getByText(/Only household admins/)).toBeDefined();
+    expect(await screen.findByText('sam@example.com')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Change email' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Invite someone' })).toBeNull();
   });
 
   it('lists who can sign in, with admin status and when invites expire', async () => {
@@ -218,6 +223,31 @@ describe('PeopleSettings', () => {
     const link = await screen.findByLabelText<HTMLInputElement>('Link');
     expect(link.value).toBe(LINK.url);
     expect(screen.getByText(/before this one no longer work/)).toBeDefined();
+  });
+
+  it('changes the email of someone who hasn’t joined, and gives a new invite', async () => {
+    const medplum = householdAdmin();
+    withJohn(medplum);
+    replies['POST /api/accounts/memberships/m-jane/email'] = {
+      status: 200,
+      body: { email: 'jane@new.example' },
+    };
+    replies['POST /api/accounts/memberships/m-jane/invite'] = { status: 200, body: { link: LINK } };
+    const user = userEvent.setup();
+    renderWithProviders(<PeopleSettings />, { medplum });
+
+    // Only Jane can be managed: "you" get buttons for your own login instead.
+    await user.click(await screen.findByRole('button', { name: 'Manage' }));
+    const manage = within(await screen.findByRole('dialog', { name: 'Jane Doe' }));
+    await user.click(manage.getByRole('button', { name: 'Change email' }));
+    const change = within(await screen.findByRole('dialog', { name: 'Change Jane’s email' }));
+    await user.type(change.getByLabelText(/New email/), 'Jane@new.example');
+    await user.click(change.getByRole('button', { name: 'Save' }));
+
+    expect((await screen.findByLabelText<HTMLInputElement>('Link')).value).toBe(LINK.url);
+    expect(calls.find((c) => c.path.endsWith('/email'))?.body).toEqual({
+      email: 'jane@new.example',
+    });
   });
 
   it('resets a password only after the admin confirms', async () => {

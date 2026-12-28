@@ -97,6 +97,42 @@ describe('HttpMedplum', () => {
   });
 });
 
+describe('HttpMedplum.checkPassword', () => {
+  const setUp = (login: Response) => {
+    const fetchFn = vi.fn((input: string | URL | Request) => {
+      const url = urlOf(input);
+      return Promise.resolve(
+        url.endsWith('auth/login')
+          ? login
+          : json(200, url.endsWith('oauth2/token') ? { access_token: 't' } : {}),
+      );
+    });
+    const api = new HttpMedplum({
+      baseUrl: 'http://medplum:8103/',
+      clientId: 'cid',
+      clientSecret: 'csecret',
+      fetch: fetchFn,
+    });
+    const urls = () => fetchFn.mock.calls.map(([u]) => urlOf(u));
+    return { check: () => api.checkPassword('dan@example.com', 'secret', 'doe'), urls };
+  };
+  const refused = (status: number, text: string) =>
+    json(status, { issue: [{ details: { text } }] });
+
+  it('says yes, and cancels the sign-in it started', async () => {
+    const { check, urls } = setUp(json(200, { login: 'login-1', code: 'c' }));
+    await expect(check()).resolves.toBe(true);
+    expect(urls().at(-1)).toBe('http://medplum:8103/fhir/R4/Login/login-1');
+  });
+
+  it('says no only when Medplum turned the password down', async () => {
+    await expect(setUp(refused(400, 'Email or password is invalid')).check()).resolves.toBe(false);
+    await expect(setUp(refused(429, 'Too Many Requests')).check()).rejects.toMatchObject({
+      status: 429,
+    });
+  });
+});
+
 describe('readConfig', () => {
   const env = {
     BOSHI_ACCOUNTS_MEDPLUM_URL: 'http://medplum-server:8103',

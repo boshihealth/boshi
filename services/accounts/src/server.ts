@@ -11,6 +11,7 @@ import {
   type Context,
 } from './accounts.ts';
 import { authorizeSelf, myHouseholds, runsServer, syncMyDetails } from './linked.ts';
+import { changeMyEmail, changeTheirEmail, parseEmail, parseEmailChange } from './login-email.ts';
 import { MedplumError } from './medplum.ts';
 import { createHousehold, parseNewHousehold } from './new-household.ts';
 import { RateLimiter } from './rate-limit.ts';
@@ -83,6 +84,18 @@ const routes: Route[] = [
       const self = await authorizeSelf(ctx.api, bearerToken(req));
       const input = parseNewHousehold(await readJsonBody(req));
       return { status: 200, body: await createHousehold(ctx, self, input) };
+    },
+  },
+  {
+    // The email address the person signs in with. A write, so guessing the password is slow.
+    method: 'POST',
+    pattern: /^\/me\/email$/,
+    name: 'POST /me/email',
+    write: true,
+    handler: async (ctx, req) => {
+      const self = await authorizeSelf(ctx.api, bearerToken(req));
+      const input = parseEmailChange(await readJsonBody(req));
+      return { status: 200, body: await changeMyEmail(ctx, self, input) };
     },
   },
   {
@@ -172,6 +185,18 @@ const routes: Route[] = [
     handler: async (ctx, req, params) => {
       const caller = await authorizeCaller(ctx.api, bearerToken(req));
       return { status: 200, body: { link: await resendInvite(ctx, caller, params.id ?? '') } };
+    },
+  },
+  {
+    // The email address someone else in the household signs in with.
+    method: 'POST',
+    pattern: /^\/memberships\/(?<id>[^/]+)\/email$/,
+    name: 'POST /memberships/:id/email',
+    write: true,
+    handler: async (ctx, req, params) => {
+      const caller = await authorizeCaller(ctx.api, bearerToken(req));
+      const email = parseEmail(await readJsonBody(req));
+      return { status: 200, body: await changeTheirEmail(ctx, caller, params.id ?? '', email) };
     },
   },
   {

@@ -13,7 +13,7 @@ interface AddMemberModalProps {
   onAdded: () => void;
 }
 
-/** Adds someone to the family, from Home or Settings. */
+/** Adds someone to the family, from Settings. */
 export function AddMemberModal({ opened, onClose, onAdded }: AddMemberModalProps) {
   const medplum = useMedplum();
   const [member, setMember] = useState<MemberInput>(emptyMember());

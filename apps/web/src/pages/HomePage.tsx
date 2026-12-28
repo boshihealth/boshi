@@ -1,44 +1,37 @@
-import { Alert, Anchor, Card, Grid, Group, Loader, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Grid, Loader, Stack, Text } from '@mantine/core';
 import type { Appointment, Task } from '@medplum/fhirtypes';
 import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
-import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { AppointmentList } from '../home/AppointmentList.tsx';
 import { AppointmentModal } from '../home/AppointmentModal.tsx';
 import { LogVisitModal } from '../home/LogVisitModal.tsx';
-import { MemberAvatar } from '../home/MemberAvatar.tsx';
 import { PortalUpdates } from '../home/PortalUpdates.tsx';
 import { QuickLog } from '../home/QuickLog.tsx';
 import { ReminderList } from '../home/ReminderList.tsx';
 import { ReminderModal } from '../home/ReminderModal.tsx';
-import { SectionTitle } from '../home/SectionTitle.tsx';
 import { greeting, weekSummary } from '../home/summary.ts';
 import { useHomeData } from '../home/useHomeData.ts';
-import { ageInYears, memberDisplayName } from '../household.ts';
 import { LogMeasurementModal } from '../logs/LogMeasurementModal.tsx';
 import type { MeasurementType } from '../logs/measurements.ts';
-import { memberTabPath, useMembers } from '../members/MembersContext.tsx';
+import { useMembers } from '../members/MembersContext.tsx';
 import { needsThisIsMe } from '../people/people.ts';
-import { AddMemberModal } from './AddMemberModal.tsx';
-import { cardButtonStyle } from '../home/styles.ts';
 
 type Editing =
   | { kind: 'appointment'; appointment?: Appointment }
   | { kind: 'reminder'; reminder?: Task }
   | { kind: 'measurement'; type: MeasurementType }
-  | { kind: 'visit' }
-  | { kind: 'member' };
+  | { kind: 'visit' };
 
 /**
  * The family home, the only page about everyone: what's coming up (appointments and reminders,
- * entered by hand), shortcuts to log things, and the family itself.
+ * entered by hand) and shortcuts to log things. The family itself is in Settings and the switcher.
  */
 export function HomePage() {
   const medplum = useMedplum();
   const profile = useMedplumProfile();
-  const { members, error: membersError, refresh } = useMembers();
+  const { members, error: membersError } = useMembers();
   // Home is about everyone, so forms ask who each entry is for; with one member there's no choice.
   const onlyMemberId = members?.length === 1 ? members[0]?.id : undefined;
   const { data, error, reload } = useHomeData();
@@ -65,7 +58,7 @@ export function HomePage() {
         <Alert title="Which family member are you?">
           <Text size="sm">Your login isn’t linked to anyone in the family yet.</Text>
           <Anchor component={Link} to="/settings" size="sm">
-            Choose yourself in Settings, under People
+            Choose yourself in Settings, under Users
           </Anchor>
         </Alert>
       )}
@@ -101,64 +94,16 @@ export function HomePage() {
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, md: 5 }}>
-            <Stack gap="xl">
-              <ReminderList
-                reminders={data?.reminders ?? []}
-                onAdd={() => {
-                  setEditing({ kind: 'reminder' });
-                }}
-                onOpen={(reminder) => {
-                  setEditing({ kind: 'reminder', reminder });
-                }}
-                onChanged={reload}
-              />
-              <Stack gap="sm">
-                <SectionTitle title="Your family" />
-                {!members && !membersError && <Loader size="sm" />}
-                {members && (
-                  <SimpleGrid cols={{ base: 2, xs: 3, md: 2 }} spacing="sm">
-                    {members.map((m) => {
-                      const age = ageInYears(m.birthDate);
-                      return (
-                        <Card
-                          key={m.id}
-                          component={Link}
-                          to={memberTabPath('summary', m.id)}
-                          p="sm"
-                        >
-                          <Group gap="sm" wrap="nowrap">
-                            <MemberAvatar patient={m} size={40} />
-                            <div style={{ minWidth: 0 }}>
-                              <Text fw={600} truncate>
-                                {memberDisplayName(m)}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                {age === undefined ? 'Age not added' : `${String(age)} years old`}
-                              </Text>
-                            </div>
-                          </Group>
-                        </Card>
-                      );
-                    })}
-                    <Card
-                      component="button"
-                      p="sm"
-                      onClick={() => {
-                        setEditing({ kind: 'member' });
-                      }}
-                      style={{ ...cardButtonStyle, borderStyle: 'dashed' }}
-                    >
-                      <Group gap="sm" wrap="nowrap" c="plum.7">
-                        <IconUserPlus size={22} />
-                        <Text fw={600} c="plum.7">
-                          Add a family member
-                        </Text>
-                      </Group>
-                    </Card>
-                  </SimpleGrid>
-                )}
-              </Stack>
-            </Stack>
+            <ReminderList
+              reminders={data?.reminders ?? []}
+              onAdd={() => {
+                setEditing({ kind: 'reminder' });
+              }}
+              onOpen={(reminder) => {
+                setEditing({ kind: 'reminder', reminder });
+              }}
+              onChanged={reload}
+            />
           </Grid.Col>
         </Grid>
       )}
@@ -189,14 +134,6 @@ export function HomePage() {
       {editing?.kind === 'visit' && (
         <LogVisitModal defaultPatientId={onlyMemberId} onClose={close} />
       )}
-      <AddMemberModal
-        opened={editing?.kind === 'member'}
-        onClose={close}
-        onAdded={() => {
-          close();
-          refresh();
-        }}
-      />
     </Stack>
   );
 }

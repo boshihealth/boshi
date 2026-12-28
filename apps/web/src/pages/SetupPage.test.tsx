@@ -44,7 +44,7 @@ describe('SetupPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     expect(screen.getByText(/Anonymous usage data/).textContent).toContain('off');
-    expect(screen.getByText(/invite the other parent from Settings → People/)).toBeDefined();
+    expect(screen.getByText(/invite the other parent from Settings → Users/)).toBeDefined();
     expect(screen.getByRole('button', { name: 'Create household' })).toBeDefined();
     expect(screen.queryByText('Secure your server first')).toBeNull();
   });

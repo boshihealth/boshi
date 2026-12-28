@@ -1,14 +1,16 @@
 import { MockClient } from '@medplum/mock';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { signIn } from '../../auth.ts';
 import { knownHouseholds, rememberHouseholds } from '../../households/households.ts';
 import { createHousehold, loadMyHouseholds, type MyHousehold } from '../../households/linked.ts';
+import { MembersProvider } from '../../members/MembersContext.tsx';
 import { renderWithProviders } from '../../test-utils.tsx';
-import { MyHouseholds } from './MyHouseholds.tsx';
+import { HouseholdLinks } from './HouseholdLinks.tsx';
 
-vi.mock('../../households/linked.ts', () => ({
+vi.mock('../../households/linked.ts', async (original) => ({
+  ...(await original<object>()),
   createHousehold: vi.fn(),
   loadMyHouseholds: vi.fn(),
 }));
@@ -25,9 +27,9 @@ const doe: MyHousehold = {
 async function openForm() {
   const medplum = new MockClient();
   vi.spyOn(medplum, 'get').mockResolvedValue({ user: { email: 'dan@example.com' } });
-  renderWithProviders(<MyHouseholds />, { medplum });
-  await userEvent.click(await screen.findByRole('button', { name: 'Create another household' }));
-  const dialog = within(await screen.findByRole('dialog', { name: 'Create another household' }));
+  renderWithProviders(<HouseholdLinks />, { medplum });
+  await userEvent.click(await screen.findByRole('button', { name: 'Add new household' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add new household' }));
   return { medplum, dialog };
 }
 
@@ -38,7 +40,7 @@ beforeEach(() => {
   vi.mocked(createHousehold).mockResolvedValue({ householdId: 'lee', name: 'Lee Family' });
 });
 
-describe('MyHouseholds', () => {
+describe('HouseholdLinks', () => {
   it('creates a household, opens it, and still knows the way back', async () => {
     rememberHouseholds([{ projectId: 'doe', name: 'Doe Family' }]);
     // Like signing in to one household: the device then knows only that one.
@@ -76,6 +78,22 @@ describe('MyHouseholds', () => {
       expect(signIn).toHaveBeenCalledTimes(2);
     });
     expect(createHousehold).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers switching only when this device knows another household', async () => {
+    renderWithProviders(<HouseholdLinks />, { medplum: new MockClient() });
+    await screen.findByRole('button', { name: 'Add new household' });
+    expect(screen.queryByRole('button', { name: 'Switch household' })).toBeNull();
+    cleanup();
+    rememberHouseholds([{ projectId: 'lee', name: 'Lee Family' }]);
+    renderWithProviders(
+      <MembersProvider>
+        <HouseholdLinks />
+      </MembersProvider>,
+      { medplum: new MockClient() },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Switch household' }));
+    expect(await screen.findByRole('button', { name: /Lee Family/ })).toBeDefined();
   });
 
   it('asks for a name and password first', async () => {

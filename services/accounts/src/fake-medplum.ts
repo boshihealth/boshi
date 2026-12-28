@@ -21,6 +21,8 @@ type AnyResource = Resource & { id: string; meta?: { project?: string; lastUpdat
 export class FakeMedplum implements MedplumApi {
   readonly resources = new Map<string, AnyResource>();
   readonly tokens = new Map<string, Me>();
+  /** By email. */
+  readonly passwords = new Map<string, string>();
   private nextId = 1;
   private clock = Date.parse('2026-12-24T12:00:00Z');
 
@@ -59,10 +61,13 @@ export class FakeMedplum implements MedplumApi {
       if (r.resourceType !== resourceType) {
         return false;
       }
-      const record = r as unknown as Record<string, { reference?: string } | undefined>;
-      return Object.entries(params).every(
-        ([key, value]) => key.startsWith('_') || record[key]?.reference === value,
-      );
+      const record = r as unknown as Record<string, string | { reference?: string } | undefined>;
+      return Object.entries(params).every(([key, value]) => {
+        const found = record[key.replace(':exact', '')];
+        return (
+          key.startsWith('_') || (typeof found === 'object' ? found.reference : found) === value
+        );
+      });
     });
     return Promise.resolve(structuredClone(matches) as T[]);
   }
@@ -99,6 +104,27 @@ export class FakeMedplum implements MedplumApi {
 
   delete(resourceType: string, id: string): Promise<void> {
     this.resources.delete(`${resourceType}/${id}`);
+    return Promise.resolve();
+  }
+
+  checkPassword(email: string, password: string): Promise<boolean> {
+    return Promise.resolve(this.passwords.get(email) === password);
+  }
+
+  /** Like Medplum: signs the person out, ends unused links, forgets the email was verified. */
+  updateEmail(userId: string, email: string): Promise<void> {
+    const user = this.resources.get(`User/${userId}`) as User;
+    this.put<User>({ ...user, email, emailVerified: false });
+    for (const request of this.all<UserSecurityRequest>('UserSecurityRequest')) {
+      if (request.user.reference === `User/${userId}`) {
+        this.put({ ...request, used: true });
+      }
+    }
+    for (const [token, me] of this.tokens) {
+      if (me.userRef === `User/${userId}`) {
+        this.tokens.delete(token);
+      }
+    }
     return Promise.resolve();
   }
 
@@ -194,7 +220,7 @@ export class FakeMedplum implements MedplumApi {
       {
         resourceType: 'ProjectMembership',
         project: { reference: `Project/${options.household}` },
-        user: { reference: `User/${options.userId}` },
+        user: { reference: `User/${options.userId}`, display: options.email },
         profile: { reference: `Patient/${patient.id}` },
         admin: options.admin ?? false,
         ...(options.active === false ? { active: false } : {}),

@@ -10,8 +10,6 @@ import { createHousehold } from './linked.ts';
 import { openWithPassword } from './open-with-password.ts';
 
 interface NewHouseholdModalProps {
-  /** It exists now, even if opening it then didn't work. */
-  onCreated: () => void;
   onClose: () => void;
 }
 
@@ -19,7 +17,7 @@ interface NewHouseholdModalProps {
  * Starts another household on this server, then opens it. Mount it only while it is open. The
  * password is for signing in to the new one: Medplum can't move a login between households.
  */
-export function NewHouseholdModal({ onCreated, onClose }: NewHouseholdModalProps) {
+export function NewHouseholdModal({ onClose }: NewHouseholdModalProps) {
   const medplum = useMedplum();
   const navigate = useNavigate();
   const [name, setName] = useState('');
@@ -45,7 +43,6 @@ export function NewHouseholdModal({ onCreated, onClose }: NewHouseholdModalProps
       if (!id) {
         id = (await createHousehold(medplum, { name: name.trim(), usageData })).householdId;
         setCreatedId(id);
-        onCreated();
       }
       await flushUsage(medplum);
       await openWithPassword(medplum, password, id);
@@ -72,7 +69,7 @@ export function NewHouseholdModal({ onCreated, onClose }: NewHouseholdModalProps
           onClose();
         }
       }}
-      title="Create another household"
+      title="Add new household"
       centered
     >
       <form

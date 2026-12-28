@@ -379,6 +379,21 @@ export async function resetPassword(medplum: MedplumClient, person: Person): Pro
 }
 
 /**
+ * Changes the email address someone else signs in with. If they hadn't joined yet, the invite they
+ * have stops working, so this returns a new one to send (or nothing if that didn't work: the list
+ * of users offers it too).
+ */
+export async function changeEmailOf(
+  medplum: MedplumClient,
+  person: Person,
+  email: string,
+): Promise<InviteLink | undefined> {
+  const path = `/memberships/${encodeURIComponent(person.membership.id ?? '')}/email`;
+  await callAccounts(medplum, 'POST', path, { email });
+  return person.pending ? resendInvite(medplum, person).catch(() => undefined) : undefined;
+}
+
+/**
  * Whether the signed-in person is not linked to a family member yet: households set up before the
  * installer became the first member left them with a separate Practitioner profile.
  */

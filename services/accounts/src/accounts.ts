@@ -366,7 +366,7 @@ export async function resetPassword(
 // Helpers
 
 /** A membership in the caller's household that belongs to a person's login. */
-async function loadTarget(
+export async function loadTarget(
   api: MedplumApi,
   caller: Caller,
   membershipId: string,
@@ -423,7 +423,7 @@ async function managesEveryHousehold(
     .every((m) => adminOf.has(m.project.reference ?? ''));
 }
 
-async function assertManagesEveryHousehold(
+export async function assertManagesEveryHousehold(
   api: MedplumApi,
   caller: Caller,
   userRef: string,
@@ -432,7 +432,7 @@ async function assertManagesEveryHousehold(
     throw new AccountsError(
       403,
       'other_household',
-      'This login is also used in a household you don’t manage, so Boshi can’t make a link for it here. Ask an admin of that household.',
+      'This login is also used in a household you don’t manage, so it can’t be changed here. Ask an admin of that household.',
     );
   }
 }

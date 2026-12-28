@@ -110,6 +110,28 @@ describe('accounts server', () => {
     expect(lines.some((l) => l.startsWith('POST /memberships/:id/password-reset 200 '))).toBe(true);
   });
 
+  it('lets anyone change their own email, and logs neither it nor the password', async () => {
+    const { medplum, call, lines } = await start();
+    medplum.passwords.set('bob@example.com', 'bob-secret');
+    const theirs = await call('/memberships/any/email', {
+      method: 'POST',
+      token: 'bob-token',
+      body: JSON.stringify({ email: 'x@new.example' }),
+    });
+    expect(theirs.status).toBe(403);
+    const change = (password: string) =>
+      call('/me/email', {
+        method: 'POST',
+        token: 'bob-token',
+        body: JSON.stringify({ email: 'bob@new.example', password }),
+      });
+    expect((await change('wrong')).status).toBe(400);
+    const res = await change('bob-secret');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ email: 'bob@new.example' });
+    expect(lines.join('\n')).not.toMatch(/new\.example|bob-secret/);
+  });
+
   it('tells only admins about a newer release', async () => {
     const { call } = await start();
     expect((await call('/updates', { token: 'bob-token' })).status).toBe(403);

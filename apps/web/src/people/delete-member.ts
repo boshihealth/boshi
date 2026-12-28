@@ -30,7 +30,7 @@ async function reasonAgainst(
     const project = await medplum.readResource('Project', medplum.getProject()?.id ?? '');
     return project.owner?.reference && project.owner.reference === login.user.reference
       ? 'This person set up the household, so they can’t be deleted.'
-      : 'This person can sign in. Remove their access first, under People.';
+      : 'This person can sign in. Remove their access first, under Users.';
   }
   const { connections } = await loadConnections(medplum);
   return connections.some((c) => c.memberId === memberId && c.syncing)

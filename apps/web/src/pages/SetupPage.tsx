@@ -268,7 +268,7 @@ export function SetupPage({ credentials, onDone }: SetupPageProps) {
                       Anonymous usage data: <b>{usageData ? 'on' : 'off'}</b>
                     </Text>
                     <Text size="sm" c="dimmed">
-                      Once you're in, you can invite the other parent from Settings → People.
+                      Once you're in, you can invite the other parent from Settings → Users.
                     </Text>
                     {!credentials && (
                       <PasswordInput

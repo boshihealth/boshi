@@ -77,9 +77,6 @@ describe('HomePage', () => {
     expect(screen.getByText('Jane Doe · Dr. Elena Lin')).toBeDefined();
     expect(screen.getByText('Cedar Grove Pediatrics')).toBeDefined();
     expect(screen.getByText('Jane: Refill inhaler')).toBeDefined();
-    const jane = await screen.findByRole('link', { name: /Jane Doe/ });
-    expect(jane.getAttribute('href')).toMatch(/^\/members\/.+\/summary$/);
-    expect(screen.getByRole('button', { name: /Add a family member/ })).toBeDefined();
     expect(screen.getByRole('button', { name: /Log weight/ })).toBeDefined();
   });
 

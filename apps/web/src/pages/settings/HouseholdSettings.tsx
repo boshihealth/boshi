@@ -4,10 +4,11 @@ import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
 import { validateHouseholdName } from '../../household.ts';
 import { renameHousehold } from '../../settings/household.ts';
+import { HouseholdLinks } from './HouseholdLinks.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 import { countUse } from '../../settings/usage.ts';
 
-/** The household's name. Admins can rename it; everyone else sees it. */
+/** The household's name, and links to others. Admins can rename it; everyone else sees it. */
 export function HouseholdSettings({ canEdit }: { canEdit: boolean }) {
   const medplum = useMedplum();
   const currentName = medplum.getProject()?.name ?? '';
@@ -46,6 +47,7 @@ export function HouseholdSettings({ canEdit }: { canEdit: boolean }) {
         <Text size="sm" c="dimmed">
           Only a household admin can rename the household.
         </Text>
+        <HouseholdLinks />
       </SettingsSection>
     );
   }
@@ -73,6 +75,7 @@ export function HouseholdSettings({ canEdit }: { canEdit: boolean }) {
           </Button>
         </Group>
       </form>
+      <HouseholdLinks />
     </SettingsSection>
   );
 }

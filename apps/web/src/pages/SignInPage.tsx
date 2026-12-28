@@ -52,7 +52,13 @@ export function SignInPage({ onFirstRun }: SignInPageProps) {
         onFirstRun({ email, password });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      const message = err instanceof Error ? err.message : 'Sign-in failed.';
+      // Medplum allows a handful of sign-ins a minute.
+      setError(
+        /too many requests/i.test(message)
+          ? 'Too many sign-ins in a row. Please wait a minute and try again.'
+          : message,
+      );
     } finally {
       setBusy(false);
     }

@@ -58,6 +58,10 @@ export interface MedplumApi {
     operations: JsonPatchOperation[],
   ): Promise<T>;
   delete(resourceType: Resource['resourceType'], id: string): Promise<void>;
+  /** Whether this is the password of the login with this email. */
+  checkPassword(email: string, password: string, projectId: string): Promise<boolean>;
+  /** Medplum's `User/$update-email`, sending no email. Signs the person out everywhere. */
+  updateEmail(userId: string, email: string): Promise<void>;
   /** Medplum's `Project/$init`: a new project with this login as its owner and admin. */
   createProject(name: string, ownerRef: string): Promise<Project>;
   /** Medplum's version, like "5.3.1", or "unknown". */
@@ -154,6 +158,40 @@ export class HttpMedplum implements MedplumApi {
 
   async delete(resourceType: string, id: string): Promise<void> {
     await this.request('DELETE', `fhir/R4/${resourceType}/${encodeURIComponent(id)}`);
+  }
+
+  async checkPassword(email: string, password: string, projectId: string): Promise<boolean> {
+    // Medplum's first sign-in step. Without the second it gives no access.
+    const response = await this.fetchFn(new URL('auth/login', this.baseUrl), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ email, password, projectId }),
+    });
+    let login: string | undefined;
+    try {
+      ({ login } = (await readJson(response)) as { login?: string });
+    } catch (err) {
+      if (err instanceof MedplumError && err.status === 400 && /password/i.test(err.message)) {
+        return false;
+      }
+      throw err;
+    }
+    if (!login) {
+      throw new MedplumError(502, 'Medplum did not answer the sign-in.');
+    }
+    // It was only a check: make sure that sign-in can't be finished.
+    await this.patch('Login', login, [{ op: 'add', path: '/revoked', value: true }]);
+    return true;
+  }
+
+  async updateEmail(userId: string, email: string): Promise<void> {
+    await this.request('POST', `fhir/R4/User/${encodeURIComponent(userId)}/$update-email`, {
+      resourceType: 'Parameters',
+      parameter: [
+        { name: 'email', valueString: email },
+        { name: 'skipEmailVerification', valueBoolean: true },
+      ],
+    });
   }
 
   async createProject(name: string, ownerRef: string): Promise<Project> {

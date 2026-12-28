@@ -85,14 +85,14 @@ That login only exists if Medplum first started without `BOSHI_ADMIN_EMAIL` and 
 
 ### More than one household
 
-One server can hold several households, such as two related families, or a made-up one for trying things out. **Settings → Your households → Create another household** makes one. Whoever creates it is its admin and first member, with the same login, name and birth date. Each household has its own members, records, patient portals and people who can sign in, and **Switch household** in the settings menu moves between them. A backup covers them all.
+One server can hold several households, such as two related families, or a made-up one for trying things out. **Add new household**, under Household in Settings, makes one. Whoever creates it is its admin and first member, with the same login, name and birth date. Each household has its own members, records, patient portals and people who can sign in, and **Switch household**, there or in the settings menu, moves between them. A backup covers them all.
 
-## Accounts service (invites and password resets)
+## Accounts service (invites, emails and password resets)
 
-`accounts` is a small Boshi service (`services/accounts`, built from its Dockerfile by `docker compose up -d --build`). Household admins use it, from **Settings → People**, to invite someone, send an invite again, or reset a member's password. Each gives a one-time link to send by text or chat; nothing is emailed.
+`accounts` is a small Boshi service (`services/accounts`, built from its Dockerfile by `docker compose up -d --build`). Household admins use it, from **Settings → Users**, to invite someone, send an invite again, change someone's email address, or reset their password. Invites and resets give a one-time link to send by text or chat; nothing is emailed.
 
 - Invite links work for **7 days**; a new-password link for **24 hours**. Making a new link stops the earlier ones working. Links can be used once.
-- It is the only Boshi service that uses the super-admin client (`BOSHI_SETUP_CLIENT_ID` / `BOSHI_SETUP_CLIENT_SECRET`), because Medplum doesn't let a household admin make links for logins that work across households. Browsers never see that client: they call the service with their own sign-in, and it checks with Medplum that they are an admin of that household, and that the person belongs to it. It won't make a link for a login that is also in a household the admin doesn't run.
+- It is the only Boshi service that uses the super-admin client (`BOSHI_SETUP_CLIENT_ID` / `BOSHI_SETUP_CLIENT_SECRET`), because Medplum doesn't let a household admin make links for logins that work across households. Browsers never see that client: they call the service with their own sign-in, and it checks with Medplum that they are an admin of that household, and that the person belongs to it. It won't change a login, or make a link for one, that is also in a household the admin doesn't run.
 - When someone chooses a password, Medplum checks whether it has leaked before: it sends the first five characters of the password's SHA-1 hash to [Have I Been Pwned](https://haveibeenpwned.com/Passwords), never the password. That service sees your server's internet address. Medplum has no setting to turn this off, and without internet a new password can't be saved.
 - Links point at `BOSHI_WEB_ORIGIN`, the address family members open Boshi at (default `http://localhost:8105`, the `web` service). Set it in `.env` to the address your family's phones use. Links never take their address from the request.
 - It listens on `BOSHI_ACCOUNTS_PORT` (default 8104), on `BOSHI_BIND_ADDRESS` only. The web app calls it at `/api/accounts`: the `web` service forwards it there, and in development Vite's dev server does the same (set `BOSHI_ACCOUNTS_PORT` in your shell too if you changed it), so no extra SSH tunnel is needed.
@@ -143,7 +143,7 @@ Once a day, Boshi sends a short anonymous summary for each household, to help im
 - Exact image versions, never `latest`.
 - Every password comes from `.env`; nothing secret is in `compose.yaml`.
 - The database and cache are not reachable from outside Docker; only the app and API ports are published, and only on `BOSHI_BIND_ADDRESS` (this computer by default).
-- The first admin login comes from `.env`, so Medplum's publicly known default login is never created.
+- The first admin login comes from `.env`, so Medplum's publicly known default login is never created. It is only read on the very first start: after you change your email or password in Boshi (Settings → Users), the ones in `.env` no longer work, and nothing needs changing there.
 - Public sign-up is off: a family server is invite-only.
 - Uploaded documents and photos live in a Docker volume, so they survive updates. A one-off `binary-permissions` job makes the volume writable for Medplum (which runs as user 1000); Medplum's sample would fail to save uploads.
 - A fixed signing key (made by `generate-env.sh`) signs links to uploaded files, so they keep working after a restart. Without it, Medplum makes a temporary key at every start.

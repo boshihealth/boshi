@@ -5,9 +5,11 @@
 //   node deploy/test/first-run.ts check   sign in again and find all of it
 //   node deploy/test/first-run.ts delete  delete a family member, and only their records
 //   node deploy/test/first-run.ts second  make a second household, and switch back
+//   node deploy/test/first-run.ts login   change the email and password (last: the old ones stop)
 //
 // Needs BOSHI_TEST_URL, BOSHI_TEST_EMAIL and BOSHI_TEST_PASSWORD, and Google Chrome. If something
 // goes wrong, a screenshot is left in the folder BOSHI_TEST_SHOTS names.
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 
@@ -28,10 +30,13 @@ const PHOTO = Buffer.from(
   'base64',
 );
 
-async function signIn(page: Page): Promise<void> {
+async function signIn(
+  page: Page,
+  login = { email: need('BOSHI_TEST_EMAIL'), password: need('BOSHI_TEST_PASSWORD') },
+): Promise<void> {
   await page.goto(url);
-  await page.getByLabel('Email').fill(need('BOSHI_TEST_EMAIL'));
-  await page.getByLabel('Password').fill(need('BOSHI_TEST_PASSWORD'));
+  await page.getByLabel('Email').fill(login.email);
+  await page.getByLabel('Password').fill(login.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
@@ -129,7 +134,8 @@ function expectThat(ok: boolean, what: string): void {
 async function deleteJohn(page: Page): Promise<void> {
   await signIn(page);
   await page.getByText('Quick log').waitFor();
-  await page.getByRole('link', { name: /John/ }).click();
+  await page.getByRole('button', { name: /Change who you're looking at/ }).click();
+  await page.getByRole('menuitem', { name: /John/ }).click();
   await page.waitForURL(/\/members\/[^/]+\/summary/);
   const john = /members\/([^/]+)/.exec(page.url())?.[1] ?? '';
   await uploadPhoto(page, 'John photo');
@@ -177,7 +183,7 @@ async function secondHousehold(page: Page): Promise<void> {
   await signIn(page);
   await page.getByText('Quick log').waitFor();
   await page.goto(`${url}/settings`);
-  await page.getByRole('button', { name: 'Create another household' }).click();
+  await page.getByRole('button', { name: 'Add new household' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Household name').fill('Lee Family');
   await dialog.getByLabel('Your password').fill(need('BOSHI_TEST_PASSWORD'));
@@ -204,9 +210,103 @@ async function secondHousehold(page: Page): Promise<void> {
   console.log('switched back, without a password');
 }
 
-const modes = { setup: setUp, check, delete: deleteJohn, second: secondHousehold };
-if (mode !== 'setup' && mode !== 'check' && mode !== 'delete' && mode !== 'second') {
-  throw new Error('Say "setup", "check", "delete" or "second".');
+/** Medplum allows five sign-ins a minute from one address. */
+const letSignInsRest = (page: Page) => page.waitForTimeout(61_000);
+
+/** Someone invited with a typo in their address: the admin puts it right, and sends a new link. */
+async function fixInvite(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Invite someone' }).click();
+  await dialog
+    .getByLabel(/Who are you inviting/)
+    .selectOption({ label: 'Someone new (add them to the family)' });
+  await dialog.getByLabel(/first name/i).fill('Sam');
+  await dialog.getByLabel(/last name/i).fill('Doe');
+  await dialog.getByLabel(/Their email/).fill('sma.doe@example.org');
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  const link = dialog.getByLabel('Link', { exact: true });
+  const first = await link.inputValue();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+
+  await page.getByRole('button', { name: 'Manage' }).click();
+  await dialog.getByRole('button', { name: 'Change email' }).click();
+  await dialog.getByLabel('New email').fill('sam.doe@example.org');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  const second = await link.inputValue();
+  expectThat(first.includes('sma.doe') && second.includes('sam.doe'), 'the new link has it right');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByText('sam.doe@example.org', { exact: true }).waitFor();
+  console.log('changed the email of someone invited');
+}
+
+async function changeLogin(page: Page): Promise<void> {
+  const old = { email: need('BOSHI_TEST_EMAIL'), password: need('BOSHI_TEST_PASSWORD') };
+  const email = 'jane.doe+new@example.org';
+  // Medplum turns down passwords known from data leaks.
+  const password = randomBytes(18).toString('base64url');
+  const dialog = page.getByRole('dialog');
+  const save = async () => {
+    await dialog.getByRole('button', { name: 'Save' }).click();
+  };
+
+  await letSignInsRest(page);
+  await signIn(page);
+  // In two households now, so Boshi asks which.
+  await page.getByRole('button', { name: /Doe Family/ }).click();
+  await page.getByText('Quick log').waitFor();
+  await page.goto(`${url}/settings`);
+  await fixInvite(page);
+
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await dialog.getByLabel('Current password').fill('not the password');
+  await dialog.getByLabel('New password').fill(password);
+  await dialog.getByLabel('Type it again').fill(password);
+  await save();
+  await dialog.getByText(/current password isn’t right/).waitFor();
+  await dialog.getByLabel('Current password').fill(old.password);
+  await save();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByText('Your password was changed.').waitFor();
+  console.log('changed the password');
+
+  await letSignInsRest(page);
+  await page.getByRole('button', { name: 'Change email' }).click();
+  await dialog.getByLabel('New email').fill(email);
+  await dialog.getByLabel('Your password').fill(old.password);
+  await save();
+  await dialog.getByText(/password isn’t right/).waitFor();
+  await dialog.getByLabel('Your password').fill(password);
+  await save();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByText(`You now sign in with ${email}.`).waitFor();
+  // Still signed in: this needs a working session.
+  expectThat((await ask(page, '/auth/me')).status === 200, 'still signed in after the change');
+  console.log('changed the email, and stayed signed in');
+
+  await letSignInsRest(page);
+  await page.getByRole('button', { name: /Settings and sign out/ }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await signIn(page, old);
+  await page.getByText('Email or password is invalid').waitFor();
+  await signIn(page, { email, password });
+  await page.getByRole('button', { name: /Doe Family/ }).click();
+  await page.getByText('Quick log').waitFor();
+  console.log('the old login stopped working, and the new one works');
+}
+
+const modes = {
+  setup: setUp,
+  check,
+  delete: deleteJohn,
+  second: secondHousehold,
+  login: changeLogin,
+};
+const isMode = (name: string | undefined): name is keyof typeof modes =>
+  name !== undefined && Object.hasOwn(modes, name);
+if (!isMode(mode)) {
+  throw new Error(`Say one of: ${Object.keys(modes).join(', ')}.`);
 }
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' });

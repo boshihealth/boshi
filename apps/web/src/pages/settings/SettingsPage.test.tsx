@@ -8,9 +8,9 @@ import { ImportExportPage } from './ImportExportPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import { UpdatesPage } from './UpdatesPage.tsx';
 
-// Family, people and patient portals are built and tested separately.
+// Family, users and patient portals are built and tested separately.
 vi.mock('./FamilySettings.tsx', () => ({ FamilySettings: () => <h3>Family</h3> }));
-vi.mock('./PeopleSettings.tsx', () => ({ PeopleSettings: () => <h3>People</h3> }));
+vi.mock('./PeopleSettings.tsx', () => ({ PeopleSettings: () => <h3>Users</h3> }));
 vi.mock('./BackupSettings.tsx', () => ({ BackupSettings: () => <h3>Backup</h3> }));
 vi.mock('./PatientPortals.tsx', () => ({ PatientPortals: () => <h3>Patient portals</h3> }));
 vi.mock('./ExportImport.tsx', () => ({ ExportImport: () => <h3>Export and import</h3> }));
@@ -27,13 +27,16 @@ function adminClient() {
 }
 
 describe('SettingsPage', () => {
-  it('shows every section, with the server version', async () => {
+  it('shows every section in order, with the server version', async () => {
     renderWithProviders(<SettingsPage />, { medplum: adminClient() });
-    expect(screen.getByRole('heading', { name: 'Household' })).toBeDefined();
-    expect(screen.getByRole('heading', { name: 'Family' })).toBeDefined();
-    expect(screen.getByRole('heading', { name: 'People' })).toBeDefined();
-    expect(screen.getByRole('heading', { name: 'Patient portals' })).toBeDefined();
-    expect(screen.getByRole('heading', { name: 'Usage data' })).toBeDefined();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Household',
+      'Family',
+      'Patient portals',
+      'Users',
+      'Usage data',
+      'About this server',
+    ]);
     await userEvent.click(await screen.findByRole('button', { name: 'What is never sent' }));
     expect(await screen.findByText('Health information of any kind')).toBeDefined();
     expect(await screen.findByText('5.3.1')).toBeDefined();

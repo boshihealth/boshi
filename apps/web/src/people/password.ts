@@ -24,7 +24,7 @@ export function passwordProblem(password: string, confirmation: string): string 
 
 /** What to do about a link that no longer works. */
 export const ASK_FOR_NEW_LINK =
-  'Ask your household admin for a new link (they can send one from Settings, People).';
+  'Ask your household admin for a new link (they can send one from Settings, Users).';
 
 export interface SetPasswordProblem {
   message: string;

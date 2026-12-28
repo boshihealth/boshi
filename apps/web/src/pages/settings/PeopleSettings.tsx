@@ -14,11 +14,13 @@ import {
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { useMedplum } from '@medplum/react-hooks';
+import { getDisplayString } from '@medplum/core';
+import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
 import type { Patient } from '@medplum/fhirtypes';
 import { useEffect, useState } from 'react';
 import { Modal } from '../../components/Popup.tsx';
 import { householdNames } from '../../households/linked.ts';
+import { loadMyEmail } from '../../households/open-with-password.ts';
 import { InviteForm, type InviteOutcome } from '../../people/InviteForm.tsx';
 import { InviteLinkPanel } from '../../people/InviteLinkPanel.tsx';
 import {
@@ -39,6 +41,7 @@ import {
 } from '../../people/people.ts';
 import { SharingFields } from '../../people/SharingFields.tsx';
 import type { Sharing } from '../../people/sharing.ts';
+import { ChangeTheirEmail, MyLoginButtons } from './LoginForms.tsx';
 import { ThisIsMe } from './ThisIsMe.tsx';
 import { countUse } from '../../settings/usage.ts';
 
@@ -56,9 +59,13 @@ type Dialog =
   | { kind: 'pending-elsewhere'; outcome: InviteOutcome }
   | { kind: 'reset'; person: Person }
   | { kind: 'manage'; person: Person }
+  | { kind: 'email'; person: Person }
   | { kind: 'remove'; person: Person };
 
-/** Who can sign in to the household, and which members each person sees (PRD Key Logic 3). */
+/**
+ * Users: who can sign in to the household, and which members each sees (PRD Key Logic 3). Admins
+ * manage everyone; anyone else sees only their own login here.
+ */
 export function PeopleSettings() {
   const medplum = useMedplum();
   const isAdmin = medplum.isProjectAdmin();
@@ -67,6 +74,8 @@ export function PeopleSettings() {
   const [dialog, setDialog] = useState<Dialog>();
   const [refreshKey, setRefreshKey] = useState(0);
   const phone = useMediaQuery('(max-width: 36em)');
+  // The dialog stays open while a change is being saved.
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -81,7 +90,7 @@ export function PeopleSettings() {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Could not load the people list.');
+          setLoadError(err instanceof Error ? err.message : 'Could not load the list of users.');
         }
       });
     return () => {
@@ -97,18 +106,13 @@ export function PeopleSettings() {
   };
 
   if (!isAdmin) {
-    return (
-      <Stack gap="xs">
-        <Title order={3}>People</Title>
-        <Text c="dimmed">Only household admins can invite people or choose who sees what.</Text>
-      </Stack>
-    );
+    return <OnlyMe />;
   }
 
   return (
     <Stack>
       <div>
-        <Title order={3}>People</Title>
+        <Title order={3}>Users</Title>
         <Text c="dimmed">Who can sign in, and which family members they see.</Text>
       </div>
       {loadError && <Alert color="red">{loadError}</Alert>}
@@ -138,6 +142,7 @@ export function PeopleSettings() {
                 onManage={() => {
                   setDialog({ kind: 'manage', person });
                 }}
+                onLoginChanged={reload}
                 onLink={(link) => {
                   reload();
                   setDialog({
@@ -166,7 +171,16 @@ export function PeopleSettings() {
         </>
       )}
 
-      <Modal opened={!!dialog} onClose={close} fullScreen={phone} title={dialogTitle(dialog)}>
+      <Modal
+        opened={!!dialog}
+        onClose={() => {
+          if (!busy) {
+            close();
+          }
+        }}
+        fullScreen={phone}
+        title={dialogTitle(dialog)}
+      >
         {data && dialog?.kind === 'invite' && (
           <InviteForm
             patients={data.patients}
@@ -266,8 +280,30 @@ export function PeopleSettings() {
             onReset={() => {
               setDialog({ kind: 'reset', person: dialog.person });
             }}
+            onChangeEmail={() => {
+              setDialog({ kind: 'email', person: dialog.person });
+            }}
             onRemove={() => {
               setDialog({ kind: 'remove', person: dialog.person });
+            }}
+          />
+        )}
+        {dialog?.kind === 'email' && (
+          <ChangeTheirEmail
+            person={dialog.person}
+            onBusy={setBusy}
+            onCancel={close}
+            onDone={(link) => {
+              reload();
+              setDialog(
+                link && {
+                  kind: 'link',
+                  link,
+                  name: firstNameOf(dialog.person),
+                  purpose: 'invite',
+                  replaced: true,
+                },
+              );
             }}
           />
         )}
@@ -298,6 +334,8 @@ function dialogTitle(dialog: Dialog | undefined): string {
       return `${dialog.outcome.firstName} is in`;
     case 'reset':
       return `Reset ${firstNameOf(dialog.person)}’s password?`;
+    case 'email':
+      return `Change ${firstNameOf(dialog.person)}’s email`;
     case 'manage':
       return dialog.person.name;
     case 'remove':
@@ -330,13 +368,88 @@ function OtherHouseholdsNote({ outcome }: { outcome: InviteOutcome }) {
   );
 }
 
-/** Whether there is anything an admin can change for this person. */
+/**
+ * Whether there is anything an admin can change for this person. Never for themselves: they can't
+ * remove their own access or admin role, and their login has its own buttons.
+ */
 function canManage(person: Person, people: readonly Person[]): boolean {
   return (
-    !whyCannotRemove(person, people) ||
-    !whyCannotChangeAdmin(person, people) ||
-    person.canSendLink ||
-    !person.admin
+    !person.isYou &&
+    (!whyCannotRemove(person, people) ||
+      !whyCannotChangeAdmin(person, people) ||
+      person.canSendLink ||
+      !person.admin)
+  );
+}
+
+/** What someone who isn't an admin sees: their own login. */
+function OnlyMe() {
+  const medplum = useMedplum();
+  const profile = useMedplumProfile();
+  const [email, setEmail] = useState<string>();
+  const [refreshKey, setRefreshKey] = useState(0);
+  const name = profile ? getDisplayString(profile) : '';
+
+  useEffect(() => {
+    let cancelled = false;
+    loadMyEmail(medplum)
+      .then((address) => {
+        if (!cancelled) {
+          setEmail(address);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [medplum, refreshKey]);
+
+  return (
+    <Stack>
+      <div>
+        <Title order={3}>Users</Title>
+        <Text c="dimmed">Only household admins can invite people or choose who sees what.</Text>
+      </div>
+      {email && (
+        <Card withBorder>
+          <Stack gap="xs">
+            <WhoItIs name={name} email={email} isYou />
+            <MyLoginButtons
+              email={email}
+              onChanged={() => {
+                setRefreshKey((k) => k + 1);
+              }}
+            />
+          </Stack>
+        </Card>
+      )}
+    </Stack>
+  );
+}
+
+function WhoItIs({ name, email, isYou }: { name: string; email?: string; isYou: boolean }) {
+  return (
+    <Group wrap="nowrap" align="flex-start">
+      <Avatar color="plum" radius="xl">
+        {name.charAt(0)}
+      </Avatar>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <Text fw={600} truncate>
+          {name}
+          {isYou && (
+            <Text span c="dimmed" fw={400}>
+              {' '}
+              (you)
+            </Text>
+          )}
+        </Text>
+        {email && (
+          <Text size="sm" c="dimmed" truncate>
+            {email}
+          </Text>
+        )}
+      </div>
+    </Group>
   );
 }
 
@@ -365,11 +478,21 @@ interface PersonCardProps {
   patients: readonly Patient[];
   canManage: boolean;
   onManage: () => void;
+  /** Their own email or password, when this is you. */
+  onLoginChanged: () => void;
   onLink: (link: InviteLink) => void;
   onReset: () => void;
 }
 
-function PersonCard({ person, patients, canManage, onManage, onLink, onReset }: PersonCardProps) {
+function PersonCard({
+  person,
+  patients,
+  canManage,
+  onManage,
+  onLoginChanged,
+  onLink,
+  onReset,
+}: PersonCardProps) {
   const medplum = useMedplum();
   const resend = useLinkAction(() => resendInvite(medplum, person), onLink);
   const invite = describeInvite(person);
@@ -379,27 +502,7 @@ function PersonCard({ person, patients, canManage, onManage, onLink, onReset }: 
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Group wrap="nowrap" align="flex-start">
-          <Avatar color="plum" radius="xl">
-            {person.name.charAt(0)}
-          </Avatar>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <Text fw={600} truncate>
-              {person.name}
-              {person.isYou && (
-                <Text span c="dimmed" fw={400}>
-                  {' '}
-                  (you)
-                </Text>
-              )}
-            </Text>
-            {person.email && (
-              <Text size="sm" c="dimmed" truncate>
-                {person.email}
-              </Text>
-            )}
-          </div>
-        </Group>
+        <WhoItIs name={person.name} email={person.email} isYou={person.isYou} />
         <Group gap="xs">
           {person.admin && <Badge variant="light">Admin</Badge>}
           {person.pending && (
@@ -414,6 +517,7 @@ function PersonCard({ person, patients, canManage, onManage, onLink, onReset }: 
             Also in {householdNames(person.alsoIn)}, as the same person.
           </Text>
         )}
+        {person.isYou && <MyLoginButtons email={person.email ?? ''} onChanged={onLoginChanged} />}
         {(canResend || canReset || canManage) && (
           <Group gap="xs">
             {canResend && (
@@ -449,10 +553,19 @@ interface ManagePersonProps {
   onSaved: () => void;
   onLink: (link: InviteLink) => void;
   onReset: () => void;
+  onChangeEmail: () => void;
   onRemove: () => void;
 }
 
-function ManagePerson({ person, data, onSaved, onLink, onReset, onRemove }: ManagePersonProps) {
+function ManagePerson({
+  person,
+  data,
+  onSaved,
+  onLink,
+  onReset,
+  onChangeEmail,
+  onRemove,
+}: ManagePersonProps) {
   const medplum = useMedplum();
   const firstName = firstNameOf(person);
   const [admin, setAdmin] = useState(person.admin);
@@ -520,17 +633,14 @@ function ManagePerson({ person, data, onSaved, onLink, onReset, onRemove }: Mana
         </Button>
       </Group>
 
-      {!person.isYou && (
-        <>
-          <Divider />
-          <PasswordSection
-            person={person}
-            loginsKnown={!data.loginsError}
-            resend={resend}
-            onReset={onReset}
-          />
-        </>
-      )}
+      <Divider />
+      <LoginSection
+        person={person}
+        loginsKnown={!data.loginsError}
+        resend={resend}
+        onReset={onReset}
+        onChangeEmail={onChangeEmail}
+      />
 
       <Divider />
       <Stack gap="xs">
@@ -547,23 +657,25 @@ function ManagePerson({ person, data, onSaved, onLink, onReset, onRemove }: Mana
   );
 }
 
-/** Invite and password links for one person, as far as this admin may make them. */
-function PasswordSection({
+/** One person's email, and invite and password links, as far as this admin may change them. */
+function LoginSection({
   person,
   loginsKnown,
   resend,
   onReset,
+  onChangeEmail,
 }: {
   person: Person;
   loginsKnown: boolean;
   resend: { busy: boolean; run: () => Promise<void> };
   onReset: () => void;
+  onChangeEmail: () => void;
 }) {
   const firstName = firstNameOf(person);
   if (!loginsKnown) {
     return (
       <Text size="sm" c="dimmed">
-        Invite and password links can’t be made right now.
+        Their email and password can’t be changed right now.
       </Text>
     );
   }
@@ -571,10 +683,15 @@ function PasswordSection({
     return (
       <Text size="sm" c="dimmed">
         {firstName}’s login is also used in a household you don’t manage, so only an admin there can
-        send {firstName} an invite or password link.
+        change their email or send them an invite or password link.
       </Text>
     );
   }
+  const changeEmail = (
+    <Button variant="light" onClick={onChangeEmail}>
+      Change email
+    </Button>
+  );
   if (person.pending) {
     return (
       <Stack gap="xs">
@@ -589,6 +706,7 @@ function PasswordSection({
           <Button variant="light" loading={resend.busy} onClick={() => void resend.run()}>
             Send a new invite
           </Button>
+          {changeEmail}
         </Group>
       </Stack>
     );
@@ -602,6 +720,7 @@ function PasswordSection({
         <Button variant="light" onClick={onReset}>
           Reset password
         </Button>
+        {changeEmail}
       </Group>
     </Stack>
   );

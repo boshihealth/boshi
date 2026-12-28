@@ -91,6 +91,9 @@ jobs:
       - name: Make a second household, and switch back
         run: node test/first-run.ts second
 
+      - name: Change the email and password
+        run: node test/first-run.ts login
+
       - name: What went wrong
         if: failure()
         run: |
