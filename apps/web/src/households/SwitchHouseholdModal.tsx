@@ -1,11 +1,9 @@
 import { Alert, Button, Group, PasswordInput, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useMedplum } from '@medplum/react-hooks';
-import type { User } from '@medplum/fhirtypes';
 import { useState, type SyntheticEvent } from 'react';
 import { useMatch, useNavigate } from 'react-router';
 import { Modal } from '../components/Popup.tsx';
-import { signIn } from '../auth.ts';
 import {
   MEMBER_TABS,
   memberTabPath,
@@ -20,6 +18,7 @@ import {
   type HouseholdOption,
 } from './households.ts';
 import { myPatientId } from './linked.ts';
+import { openWithPassword } from './open-with-password.ts';
 import { countUse, flushUsage } from '../settings/usage.ts';
 
 interface SwitchHouseholdModalProps {
@@ -101,8 +100,7 @@ function SwitchHousehold({ onClose }: { onClose: () => void }) {
     setBusy(needsPassword.projectId);
     setError(undefined);
     try {
-      const me = await medplum.get<{ user: User }>('auth/me', { cache: 'no-cache' });
-      await signIn(medplum, { email: me.user.email ?? '', password }, needsPassword.projectId);
+      await openWithPassword(medplum, password, needsPassword.projectId);
       opened();
     } catch (err) {
       setError(

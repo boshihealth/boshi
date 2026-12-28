@@ -1,4 +1,10 @@
-import type { ProjectMembership, ProjectMembershipAccess, Resource } from '@medplum/fhirtypes';
+import type {
+  Parameters,
+  Project,
+  ProjectMembership,
+  ProjectMembershipAccess,
+  Resource,
+} from '@medplum/fhirtypes';
 
 /** A failed call to Medplum. `message` is Medplum's own text, which never holds a secret. */
 export class MedplumError extends Error {
@@ -51,6 +57,9 @@ export interface MedplumApi {
     id: string,
     operations: JsonPatchOperation[],
   ): Promise<T>;
+  delete(resourceType: Resource['resourceType'], id: string): Promise<void>;
+  /** Medplum's `Project/$init`: a new project with this login as its owner and admin. */
+  createProject(name: string, ownerRef: string): Promise<Project>;
   /** Medplum's version, like "5.3.1", or "unknown". */
   version(): Promise<string>;
   /** Medplum's invite (`admin/projects/:id/invite`): makes or finds the login, adds the membership. */
@@ -141,6 +150,29 @@ export class HttpMedplum implements MedplumApi {
       operations,
       'application/json-patch+json',
     );
+  }
+
+  async delete(resourceType: string, id: string): Promise<void> {
+    await this.request('DELETE', `fhir/R4/${resourceType}/${encodeURIComponent(id)}`);
+  }
+
+  async createProject(name: string, ownerRef: string): Promise<Project> {
+    // The project comes back directly or wrapped in Parameters.
+    const result = await this.request<Project | Parameters>('POST', 'fhir/R4/Project/$init', {
+      resourceType: 'Parameters',
+      parameter: [
+        { name: 'name', valueString: name },
+        { name: 'owner', valueReference: { reference: ownerRef } },
+      ],
+    });
+    const project =
+      result.resourceType === 'Project'
+        ? result
+        : result.parameter?.find((p) => p.name === 'return')?.resource;
+    if (project?.resourceType !== 'Project') {
+      throw new MedplumError(502, 'Medplum did not return the new project.');
+    }
+    return project;
   }
 
   invite(projectId: string, body: InviteBody): Promise<ProjectMembership> {

@@ -83,6 +83,14 @@ jobs:
           docker compose up -d --wait --wait-timeout 300
           node test/first-run.ts check
 
+      - name: Delete a family member, and keep everyone else's records
+        run: |
+          node test/first-run.ts delete
+          node test/first-run.ts check
+
+      - name: Make a second household, and switch back
+        run: node test/first-run.ts second
+
       - name: What went wrong
         if: failure()
         run: |

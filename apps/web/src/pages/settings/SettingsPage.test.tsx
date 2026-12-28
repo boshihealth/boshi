@@ -8,7 +8,8 @@ import { ImportExportPage } from './ImportExportPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import { UpdatesPage } from './UpdatesPage.tsx';
 
-// People and patient portals are built and tested separately.
+// Family, people and patient portals are built and tested separately.
+vi.mock('./FamilySettings.tsx', () => ({ FamilySettings: () => <h3>Family</h3> }));
 vi.mock('./PeopleSettings.tsx', () => ({ PeopleSettings: () => <h3>People</h3> }));
 vi.mock('./BackupSettings.tsx', () => ({ BackupSettings: () => <h3>Backup</h3> }));
 vi.mock('./PatientPortals.tsx', () => ({ PatientPortals: () => <h3>Patient portals</h3> }));
@@ -29,6 +30,7 @@ describe('SettingsPage', () => {
   it('shows every section, with the server version', async () => {
     renderWithProviders(<SettingsPage />, { medplum: adminClient() });
     expect(screen.getByRole('heading', { name: 'Household' })).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Family' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'People' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'Patient portals' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'Usage data' })).toBeDefined();

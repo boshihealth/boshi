@@ -83,6 +83,10 @@ The first time the admin signs in to Boshi's web app, it walks through setup: ho
 
 That login only exists if Medplum first started without `BOSHI_ADMIN_EMAIL` and `BOSHI_ADMIN_PASSWORD` set (for example with another Compose file). Medplum reads them **only on its very first start**, so setting them afterwards changes nothing. On a server that has never been set up, the fix is to start again from empty: `docker compose down -v` (this deletes the server's data), set both values in `.env` (or run `./scripts/generate-env.sh`), then `docker compose up -d`. If the server already holds data you want to keep, change that account's password in Medplum's admin app instead.
 
+### More than one household
+
+One server can hold several households, such as two related families, or a made-up one for trying things out. **Settings → Your households → Create another household** makes one. Whoever creates it is its admin and first member, with the same login, name and birth date. Each household has its own members, records, patient portals and people who can sign in, and **Switch household** in the settings menu moves between them. A backup covers them all.
+
 ## Accounts service (invites and password resets)
 
 `accounts` is a small Boshi service (`services/accounts`, built from its Dockerfile by `docker compose up -d --build`). Household admins use it, from **Settings → People**, to invite someone, send an invite again, or reset a member's password. Each gives a one-time link to send by text or chat; nothing is emailed.
@@ -97,7 +101,7 @@ To check it is running: `docker compose ps accounts` (should be healthy) and `do
 
 ## Connector service (patient portals)
 
-`connector` (`services/connector`) signs in to patient portals that use Epic's MyChart, and brings records in when a household admin chooses **Bring in records** under **Settings → Patient portals**. Records from a portal can be hidden, but not edited or removed.
+`connector` (`services/connector`) signs in to patient portals that use Epic's MyChart, and brings records in when a household admin chooses **Bring in records** under **Settings → Patient portals**. Records from a portal can be hidden, but not edited or removed one by one: deleting a family member, in **Settings → Family**, deletes all of theirs.
 
 There are two kinds of portal, each with its own client ID from Epic:
 

@@ -1,7 +1,9 @@
 import { Stack, Text, Title } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
+import { useState } from 'react';
 import { canChangeSettings } from '../../settings/household.ts';
 import { AboutServer } from './AboutServer.tsx';
+import { FamilySettings } from './FamilySettings.tsx';
 import { HouseholdSettings } from './HouseholdSettings.tsx';
 import { MyHouseholds } from './MyHouseholds.tsx';
 import { PatientPortals } from './PatientPortals.tsx';
@@ -13,6 +15,8 @@ import { UsageDataSettings } from './UsageDataSettings.tsx';
 export function SettingsPage() {
   const medplum = useMedplum();
   const canEdit = canChangeSettings(medplum);
+  // People and portals load the family themselves: start them again when it changes.
+  const [familyKey, setFamilyKey] = useState(0);
   return (
     <Stack>
       <div>
@@ -23,10 +27,17 @@ export function SettingsPage() {
       </div>
       <HouseholdSettings canEdit={canEdit} />
       <MyHouseholds />
+      {canEdit && (
+        <FamilySettings
+          onChanged={() => {
+            setFamilyKey((k) => k + 1);
+          }}
+        />
+      )}
       <SettingsSection>
-        <PeopleSettings />
+        <PeopleSettings key={familyKey} />
       </SettingsSection>
-      {canEdit && <PatientPortals />}
+      {canEdit && <PatientPortals key={familyKey} />}
       <UsageDataSettings canEdit={canEdit} />
       <AboutServer />
     </Stack>

@@ -45,6 +45,17 @@ export async function syncMyDetails(medplum: MedplumClient): Promise<string[]> {
   return updated;
 }
 
+/**
+ * Starts another household on this server, with the signed-in person as its admin and first
+ * member. The accounts service makes it: Medplum lets only the server's admin make a project.
+ */
+export function createHousehold(
+  medplum: MedplumClient,
+  input: { name: string; usageData: boolean },
+): Promise<{ householdId: string; name: string }> {
+  return callAccounts(medplum, 'POST', '/me/households/new', input);
+}
+
 /** "the Lee household", "the Lee and Kim households", "the Lee, Kim and Ota households". */
 export function householdNames(names: readonly string[]): string {
   const last = names.at(-1) ?? '';

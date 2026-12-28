@@ -72,7 +72,7 @@ There are two versions, from 2021 and 2018. Answer both, because hospitals use d
 - **Whether users approve each person or group (2021):** yes, for each entity, if an admin sets each person's access in Boshi and every adult agrees to who can see their records, admins included. Ask them before you connect their portal: Boshi doesn't ask them itself.
 - **Whether users are told of each access:** no (2021); they authorize it generally and are not notified (2018)
 - **A complete copy of their data:** yes, with Boshi's export
-- **Deleting data:** only some. Records from a portal can be hidden, but not deleted, in Boshi.
+- **Deleting data:** only some. Single records from a portal can be hidden, but not deleted, in Boshi. Deleting a family member deletes all of theirs.
 - **Kept after an account is closed:** yes. Removing someone's access leaves their records.
 - **Other uses of data, or of other people's data:** none
 - **A record of who has looked:** no. Boshi doesn't have one yet.

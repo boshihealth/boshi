@@ -2,6 +2,7 @@
 // relies on: auth/me, super-admin FHIR reads/searches/writes, and the admin invite.
 import type {
   Login,
+  Project,
   ProjectMembership,
   Resource,
   User,
@@ -70,7 +71,7 @@ export class FakeMedplum implements MedplumApi {
     if (resource.id) {
       throw new Error('create with an id');
     }
-    return Promise.resolve(structuredClone(this.put(resource)));
+    return Promise.resolve(structuredClone(this.put(resource, resource.meta?.project)));
   }
 
   patch<T extends Resource>(
@@ -94,6 +95,32 @@ export class FakeMedplum implements MedplumApi {
     return Promise.resolve(
       structuredClone(this.put(updated as unknown as AnyResource, existing.meta?.project)) as T,
     );
+  }
+
+  delete(resourceType: string, id: string): Promise<void> {
+    this.resources.delete(`${resourceType}/${id}`);
+    return Promise.resolve();
+  }
+
+  /** Like Medplum: the owner becomes an admin, with a Practitioner profile. */
+  createProject(name: string, ownerRef: string): Promise<Project> {
+    const project = this.put<Project>({
+      resourceType: 'Project',
+      name,
+      owner: { reference: ownerRef },
+    });
+    const profile = this.put({ resourceType: 'Practitioner' }, project.id);
+    this.put<ProjectMembership>(
+      {
+        resourceType: 'ProjectMembership',
+        project: { reference: `Project/${project.id}` },
+        user: { reference: ownerRef },
+        profile: { reference: `Practitioner/${profile.id}`, display: 'Dan Test' },
+        admin: true,
+      },
+      project.id,
+    );
+    return Promise.resolve(structuredClone(project));
   }
 
   version(): Promise<string> {

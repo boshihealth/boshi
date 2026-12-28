@@ -1,22 +1,9 @@
-import {
-  Alert,
-  Anchor,
-  Button,
-  Card,
-  Grid,
-  Group,
-  Loader,
-  SimpleGrid,
-  Stack,
-  Text,
-} from '@mantine/core';
-import { notifications } from '@mantine/notifications';
+import { Alert, Anchor, Card, Grid, Group, Loader, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { Appointment, Task } from '@medplum/fhirtypes';
 import { useMedplum, useMedplumProfile } from '@medplum/react-hooks';
 import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Modal } from '../components/Popup.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { AppointmentList } from '../home/AppointmentList.tsx';
 import { AppointmentModal } from '../home/AppointmentModal.tsx';
@@ -29,21 +16,13 @@ import { ReminderModal } from '../home/ReminderModal.tsx';
 import { SectionTitle } from '../home/SectionTitle.tsx';
 import { greeting, weekSummary } from '../home/summary.ts';
 import { useHomeData } from '../home/useHomeData.ts';
-import {
-  ageInYears,
-  buildMemberPatient,
-  emptyMember,
-  memberDisplayName,
-  validateMember,
-  type MemberInput,
-} from '../household.ts';
+import { ageInYears, memberDisplayName } from '../household.ts';
 import { LogMeasurementModal } from '../logs/LogMeasurementModal.tsx';
 import type { MeasurementType } from '../logs/measurements.ts';
 import { memberTabPath, useMembers } from '../members/MembersContext.tsx';
 import { needsThisIsMe } from '../people/people.ts';
-import { MemberFields } from './MemberFields.tsx';
+import { AddMemberModal } from './AddMemberModal.tsx';
 import { cardButtonStyle } from '../home/styles.ts';
-import { countUse } from '../settings/usage.ts';
 
 type Editing =
   | { kind: 'appointment'; appointment?: Appointment }
@@ -219,58 +198,5 @@ export function HomePage() {
         }}
       />
     </Stack>
-  );
-}
-
-interface AddMemberModalProps {
-  opened: boolean;
-  onClose: () => void;
-  onAdded: () => void;
-}
-
-function AddMemberModal({ opened, onClose, onAdded }: AddMemberModalProps) {
-  const medplum = useMedplum();
-  const [member, setMember] = useState<MemberInput>(emptyMember());
-  const [showError, setShowError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const error = validateMember(member);
-
-  async function save() {
-    if (error) {
-      setShowError(true);
-      return;
-    }
-    setBusy(true);
-    try {
-      await medplum.createResource(buildMemberPatient(member));
-      countUse('add.family-member');
-      notifications.show({ message: `${member.firstName.trim()} was added.` });
-      setMember(emptyMember());
-      setShowError(false);
-      onAdded();
-    } catch (err) {
-      notifications.show({
-        color: 'red',
-        message: err instanceof Error ? err.message : 'Could not add this member.',
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal opened={opened} onClose={onClose} title="Add a family member">
-      <Stack>
-        <MemberFields value={member} onChange={setMember} error={showError ? error : undefined} />
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button loading={busy} onClick={() => void save()}>
-            Add
-          </Button>
-        </Group>
-      </Stack>
-    </Modal>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from './accounts.ts';
 import { authorizeSelf, myHouseholds, runsServer, syncMyDetails } from './linked.ts';
 import { MedplumError } from './medplum.ts';
+import { createHousehold, parseNewHousehold } from './new-household.ts';
 import { RateLimiter } from './rate-limit.ts';
 import type { UpdateCheck } from './updates.ts';
 import type { Usage } from './usage.ts';
@@ -70,6 +71,18 @@ const routes: Route[] = [
     handler: async (ctx, req) => {
       const self = await authorizeSelf(ctx.api, bearerToken(req));
       return { status: 200, body: await myHouseholds(ctx, self) };
+    },
+  },
+  {
+    // Another household on this server, with the person as its admin and first member.
+    method: 'POST',
+    pattern: /^\/me\/households\/new$/,
+    name: 'POST /me/households/new',
+    write: true,
+    handler: async (ctx, req) => {
+      const self = await authorizeSelf(ctx.api, bearerToken(req));
+      const input = parseNewHousehold(await readJsonBody(req));
+      return { status: 200, body: await createHousehold(ctx, self, input) };
     },
   },
   {
