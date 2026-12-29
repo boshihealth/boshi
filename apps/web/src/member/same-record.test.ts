@@ -1,14 +1,21 @@
 import { CVX_SYSTEM, HIDDEN_TAG, SEPARATE_TAG, SNOMED_SYSTEM, sourceUri } from '@boshi/fhir-model';
-import type { AllergyIntolerance, Coding, Immunization } from '@medplum/fhirtypes';
+import type {
+  AllergyIntolerance,
+  Coding,
+  Condition,
+  Immunization,
+  MedicationRequest,
+} from '@medplum/fhirtypes';
 import { describe, expect, it } from 'vitest';
 import {
   allergyItem,
+  conditionItem,
   immunizationItem,
   medicationItem,
   visitItem,
   type RecordItem,
 } from './records.ts';
-import { alsoFrom, recordsOf, withoutCopies } from './same-record.ts';
+import { alsoFrom, otherSources, recordsOf, withoutCopies } from './same-record.ts';
 
 const FAMILY = sourceUri('manual');
 const EPIC = sourceUri('epic', 'https://epic.test/R4');
@@ -167,6 +174,108 @@ describe('withoutCopies', () => {
     expect(entry?.id).toBe(shown.id);
     expect(entry?.hidden).toBeUndefined();
     expect(withoutCopies([hidden, { ...shown, hidden: true }])[0]?.hidden).toBe(true);
+  });
+});
+
+describe('what one source lists again and again', () => {
+  const order = (source: string, date: string, extra: Partial<MedicationRequest> = {}) =>
+    medicationItem({
+      resourceType: 'MedicationRequest',
+      ...meta(source),
+      status: 'active',
+      intent: 'order',
+      subject: patient,
+      medicationReference: { display: 'cetirizine 10 MG tablet' },
+      authoredOn: date,
+      ...extra,
+    });
+  const dose = (text: string, value?: number, frequency = 1) => ({
+    dosageInstruction: [
+      {
+        text,
+        ...(value
+          ? {
+              doseAndRate: [{ doseQuantity: { value, unit: 'tablet' } }],
+              timing: { repeat: { frequency, period: 1, periodUnit: 'd' as const } },
+            }
+          : {}),
+      },
+    ],
+  });
+  const problem = (category: string, date: string, extra: Partial<Condition> = {}) =>
+    conditionItem({
+      resourceType: 'Condition',
+      ...meta(EPIC),
+      subject: patient,
+      category: [{ coding: [{ code: category }] }],
+      code: { text: 'Asthma', coding: [{ system: SNOMED_SYSTEM, code: '195967001' }] },
+      onsetDateTime: date,
+      ...extra,
+    });
+
+  it('is one medicine, the newest prescription, with the others along', () => {
+    const [entry, ...rest] = withoutCopies([
+      order(EPIC, '2023-01-01'),
+      order(EPIC, '2025-01-01'),
+      order(EPIC, '2024-01-01'),
+    ]);
+    expect(rest).toEqual([]);
+    expect(entry?.date).toBe('2025-01-01');
+    expect(entry?.copies).toHaveLength(2);
+    // Its own source isn't "another" one.
+    expect(entry && otherSources(entry)).toEqual([]);
+  });
+
+  it('keeps different doses, and what has ended, apart', () => {
+    const two = [order(EPIC, '2024-01-01', dose('1 a day')), order(EPIC, '2025-01-01', dose('2'))];
+    expect(count(...two)).toBe(2);
+    // A third that could be either doesn't pull them together.
+    expect(count(...two, order(EPIC, '2023-01-01'))).toBe(2);
+    expect(count(order(EPIC, '2024-01-01', { status: 'stopped' }), order(EPIC, '2025-01-01'))).toBe(
+      2,
+    );
+  });
+
+  it('goes by the dose in codes when both have it, not by how it is worded', () => {
+    const one = order(EPIC, '2024-01-01', dose('Take 1 tablet daily', 1));
+    expect(count(one, order(EPIC, '2025-01-01', dose('1 tab by mouth every day', 1)))).toBe(1);
+    expect(count(one, order(EPIC, '2025-01-01', dose('Take 1 tablet daily', 1, 2)))).toBe(2);
+  });
+
+  it('still matches what another source reports, if any of the dates fit', () => {
+    const [entry, ...rest] = withoutCopies([
+      order(EPIC, '2023-01-01'),
+      order(EPIC, '2025-01-01'),
+      order(OTHER, '2023-01-01'),
+    ]);
+    expect(rest).toEqual([]);
+    expect(entry && recordsOf(entry)).toHaveLength(3);
+    expect(entry && otherSources(entry)).toHaveLength(1);
+  });
+
+  it('leaves what the family typed in twice', () => {
+    expect(count(order(FAMILY, '2024-01-01'), order(FAMILY, '2025-01-01'))).toBe(2);
+  });
+
+  it('is one condition, as the doctor’s list has it rather than a visit', () => {
+    const listed = problem('problem-list-item', '2015-01-01');
+    const [entry, ...rest] = withoutCopies([
+      problem('encounter-diagnosis', '2024-01-01'),
+      listed,
+      problem('encounter-diagnosis', '2025-01-01', {
+        code: { text: 'Asthma, mild', coding: [{ system: SNOMED_SYSTEM, code: '195967001' }] },
+      }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(entry?.id).toBe(listed.id);
+  });
+
+  it('keeps conditions apart that share only a broad ICD code', () => {
+    const named = (text: string) =>
+      problem('encounter-diagnosis', '2024-01-01', {
+        code: { text, coding: [{ system: 'http://hl7.org/fhir/sid/icd-10-cm', code: 'Q87.89' }] },
+      });
+    expect(count(named('One syndrome'), named('Another syndrome'))).toBe(2);
   });
 });
 

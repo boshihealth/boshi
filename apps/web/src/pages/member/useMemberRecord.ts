@@ -35,7 +35,8 @@ export interface MemberRecord {
   visits: Loaded<Encounter>;
 }
 
-const COUNT = '200';
+/** The most Medplum gives at once: a portal can bring in years of records. */
+const COUNT = '1000';
 
 async function list<T>(what: string, load: () => Promise<T[]>): Promise<Loaded<T>> {
   try {
@@ -78,9 +79,9 @@ export async function loadMemberRecord(medplum: MedplumClient, id: string): Prom
         opts,
       ),
     ),
-    // Newest first and many: a portal can bring in years of visits.
+    // Newest first, in case there are more.
     list('visits', () =>
-      medplum.searchResources('Encounter', { ...byPatient, _count: '1000', _sort: '-date' }, opts),
+      medplum.searchResources('Encounter', { ...byPatient, _sort: '-date' }, opts),
     ),
   ]);
   const medicines: Loaded<MedicationRequest | MedicationStatement> =

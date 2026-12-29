@@ -36,11 +36,14 @@ import {
   alsoSeesLabel,
   byName,
   careTeamPractitionerIds,
+  everyProvider,
   familyCareTeam,
   hasFamilyDetails,
+  isAmong,
   MANUAL_SOURCE,
   membersSeeing,
   phoneHref,
+  practitionerIds,
   providersFromRecords,
   type Provider,
 } from '../../care-team/providers.ts';
@@ -168,27 +171,22 @@ export function CareTeamPage() {
   const ready = data?.memberId === memberId ? data : undefined;
   const team = ready ? familyCareTeam(ready.careTeams, memberId) : undefined;
   const onTeam = careTeamPractitionerIds(team);
-  const providers = ready
-    ? onTeam.flatMap((id) => {
-        const p = ready.directory.get(id);
-        return p ? [p] : [];
-      })
-    : [];
-  providers.sort(byName);
-  const others = ready
-    ? [...ready.directory.values()].filter((p) => !onTeam.includes(p.id)).sort(byName)
-    : [];
+  const everyone = ready ? everyProvider(ready.directory).sort(byName) : [];
+  const providers = everyone.filter((p) => isAmong(p, onTeam));
+  const others = everyone.filter((p) => !isAmong(p, onTeam));
   const suggested = ready
     ? providersFromRecords(ready.named, ready.directory, onTeam, ready.records.roles)
     : [];
   const seenBy = (provider: Provider) =>
-    ready ? [...membersSeeing(provider.id, ready.careTeams, ready.records.roles)] : [];
+    ready
+      ? [...membersSeeing(practitionerIds(provider), ready.careTeams, ready.records.roles)]
+      : [];
   /** Whose care team the family put them on. A portal's own care teams aren't the family's to edit. */
   const chosenFor = (provider: Provider) =>
     ready
       ? [
           ...membersSeeing(
-            provider.id,
+            practitionerIds(provider),
             ready.careTeams.filter((t) => t.meta?.source === MANUAL_SOURCE),
             ready.records.roles,
           ),
@@ -225,7 +223,7 @@ export function CareTeamPage() {
       if (fromHousehold) {
         await removeFromHousehold(medplum, provider, ready.careTeams, ready.records.roles);
       } else {
-        await removeFromCareTeam(medplum, team, provider.id);
+        await removeFromCareTeam(medplum, team, provider);
       }
       notifications.show({
         message: fromHousehold

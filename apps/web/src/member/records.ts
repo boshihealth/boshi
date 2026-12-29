@@ -618,9 +618,10 @@ function portalVisitName(encounter: Encounter): string {
 
 /**
  * A visit in plain words. The row shows when, with whom, and why (a doctor visit) or what was
- * done (dental); notes, which can be private (therapy), only ever show in the details.
+ * done (dental); notes, which can be private (therapy), only ever show in the details. `noted` is
+ * what a portal linked to the visit: diagnoses, exams and screenings.
  */
-export function visitItem(visit: SavedVisit): RecordItem {
+export function visitItem(visit: SavedVisit, noted: readonly string[] = []): RecordItem {
   const { encounter } = visit;
   const kind = visitKind(encounter);
   const title = kind ? VisitTypes[kind].display : portalVisitName(encounter);
@@ -650,6 +651,7 @@ export function visitItem(visit: SavedVisit): RecordItem {
         [kind === 'dental' ? 'Dentist or clinic' : 'Seen by', provider],
         ['Reason', reason],
         ['What was done', done],
+        ['Noted at this visit', noted.join(', ')],
         ['Notes', noteText(visit.note)],
       ),
     },

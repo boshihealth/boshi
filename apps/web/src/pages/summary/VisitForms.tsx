@@ -41,7 +41,9 @@ import {
   byName,
   careTeamPractitionerIds,
   emptyProvider,
+  everyProvider,
   familyCareTeam,
+  isAmong,
   type Provider,
 } from '../../care-team/providers.ts';
 import {
@@ -101,9 +103,9 @@ function useVisitProvider(patient: Patient, firstName: string, kind: VisitKind) 
   const patientId = patient.id ?? '';
   const team = data ? familyCareTeam(data.careTeams, patientId) : undefined;
   const teamIds = data ? careTeamPractitionerIds(team, data.records.roles) : [];
-  const providers = data ? [...data.directory.values()].sort(byName) : [];
-  const onTeam = providers.filter((p) => teamIds.includes(p.id));
-  const others = providers.filter((p) => !teamIds.includes(p.id));
+  const providers = data ? everyProvider(data.directory).sort(byName) : [];
+  const onTeam = providers.filter((p) => isAmong(p, teamIds));
+  const others = providers.filter((p) => !isAmong(p, teamIds));
 
   /** The household provider with this name, preferring one on the member's care team. */
   const match = (name: string): Provider | undefined => {
@@ -121,7 +123,7 @@ function useVisitProvider(patient: Patient, firstName: string, kind: VisitKind) 
   /** Whether to offer adding the typed name to the member's care team. */
   const canAdd = (name: string) => {
     const found = match(name);
-    return !!data && !!name.trim() && (!found || !teamIds.includes(found.id));
+    return !!data && !!name.trim() && (!found || !isAmong(found, teamIds));
   };
 
   const unique = (list: Provider[]) => [...new Set(list.map((p) => p.name))];

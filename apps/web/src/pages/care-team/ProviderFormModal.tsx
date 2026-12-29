@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { Modal } from '../../components/Popup.tsx';
 import {
   emptyProvider,
+  practitionerIds,
   providerToInput,
   validateProvider,
   type Provider,
@@ -95,7 +96,14 @@ export function ProviderFormModal({
     setSaveError(undefined);
     try {
       const practitioner = await saveProvider(medplum, input, records, provider);
-      await setProviderMembers(medplum, practitioner, chosen, members, careTeams);
+      await setProviderMembers(
+        medplum,
+        practitioner,
+        chosen,
+        members,
+        careTeams,
+        provider && practitionerIds(provider),
+      );
     } catch {
       setSaving(false);
       setSaveError("We couldn't save this provider. Check your connection and try again.");

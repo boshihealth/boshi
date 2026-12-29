@@ -143,24 +143,22 @@ describe('the date filter', () => {
 
   it('narrows labs and logs together, but not one test over time', async () => {
     const user = await setup(<LogsPage />);
-    await screen.findByRole('button', { name: /Lipids 2024/ });
+    const ldl = await screen.findByRole('region', { name: 'LDL' });
+    expect(ldl.textContent).not.toContain('120 mg/dL');
     await screen.findByText('All entries');
 
     await choose(user, '', '12/31/2020');
+    // The newest result of those dates.
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /Lipids 2024/ })).toBeNull();
+      expect(screen.getByRole('region', { name: 'LDL' }).textContent).toContain('120 mg/dL');
     });
-    // The newest one left opens.
-    expect(screen.getByRole('button', { name: /Lipids 2020/ }).getAttribute('aria-expanded')).toBe(
-      'true',
-    );
     expect(screen.getByText('Entries in these dates')).toBeDefined();
     expect(screen.getByText('1 entry in these dates')).toBeDefined();
     expect(screen.getByText('120.0 lb')).toBeDefined();
     expect(screen.queryByText('162.0 lb')).toBeNull();
     expect(screen.queryByRole('radiogroup', { name: 'Time range' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: /LDL.*120/ }));
+    await user.click(screen.getByRole('button', { name: 'LDL, all results' }));
     const dialog = await screen.findByRole('dialog', { name: 'LDL' });
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
     expect(within(dialog).getByText(/This shows every date/)).toBeDefined();
@@ -168,7 +166,7 @@ describe('the date filter', () => {
 
   it('searches logs by name along with labs, and keeps the search when dates are cleared', async () => {
     const user = await setup(<LogsPage />);
-    await screen.findByRole('button', { name: /Lipids 2024/ });
+    await screen.findByRole('region', { name: 'LDL' });
     const search = screen.getByRole('textbox', { name: 'Search labs and logs' });
     await user.type(search, 'ldl');
     expect(screen.queryByRole('region', { name: 'Logs' })).toBeNull();
@@ -187,7 +185,7 @@ describe('the date filter', () => {
   it('says when no labs or logs match, with a way back', async () => {
     const user = await setup(<LogsPage />);
     await screen.findByText('All entries');
-    await screen.findByRole('button', { name: /Lipids 2024/ });
+    await screen.findByRole('region', { name: 'LDL' });
     await choose(user, '01/01/2022', '12/31/2022');
     expect(await screen.findByText('No lab results match these dates.')).toBeDefined();
     expect(screen.getByText('No weight entries match these dates.')).toBeDefined();
@@ -195,7 +193,7 @@ describe('the date filter', () => {
     if (clear) {
       await user.click(clear);
     }
-    expect(await screen.findByRole('button', { name: /Lipids 2020/ })).toBeDefined();
+    expect(await screen.findByRole('region', { name: 'LDL' })).toBeDefined();
     expect(screen.getByText('All entries')).toBeDefined();
   }, 30_000);
 });

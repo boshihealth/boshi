@@ -12,7 +12,7 @@ One household, every member as a patient. Bring records in from patient portals,
 
 - **Household:** guided setup, invite links, and a separate login for each person
 - **Records:** conditions, medications, allergies, visits and more, typed in or imported
-- **Labs & Logs:** lab results, and measurements you add yourself, such as weight
+- **Labs & Logs:** a chart for each lab test over time, and measurements you add yourself, such as weight
 - **Documents:** upload, view and print
 - **Care team:** the family's doctors, dentists and other providers
 - **Patient portals:** sign in to Epic's test portal, bring records in, and update them every night

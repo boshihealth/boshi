@@ -23,6 +23,10 @@ export interface LabResult {
   name: string;
   /** e.g. "5.4 %", "< 0.01 ng/mL", "Negative". */
   value: string;
+  /** Set when it was measured in numbers, even "< 5": the unit, or empty for none. */
+  measuredIn?: string;
+  /** The test's full LOINC name, to tell apart two tests a lab gives the same short name. */
+  fullName?: string;
   /** Only an exact number can go on a chart. */
   number?: { value: number; unit: string; decimals: number };
   /** What the lab flagged it as, e.g. "High". Nothing if it didn't. */
@@ -185,6 +189,8 @@ export function labResult(obs: Observation): LabResult | undefined {
     return undefined;
   }
   const number = numberOf(obs);
+  const measured = obs.valueQuantity?.value !== undefined || obs.valueInteger !== undefined;
+  const fullName = obs.code.coding?.find((c) => c.system === CodeSystems.loinc)?.display;
   const flag = flagOf(obs);
   const range = rangeOf(obs);
   const status = statusOf(obs);
@@ -200,6 +206,8 @@ export function labResult(obs: Observation): LabResult | undefined {
     name: conceptName(obs.code) ?? 'Lab test',
     value,
     ...(number ? { number } : {}),
+    ...(measured ? { measuredIn: unitText(obs.valueQuantity) } : {}),
+    ...(fullName ? { fullName } : {}),
     ...(flag ? { flag } : {}),
     ...(range ? { range } : {}),
     ...(status ? { status } : {}),
@@ -263,59 +271,110 @@ export function reportPanel(
 export const byReference = (observations: readonly Observation[]) =>
   new Map(observations.map((o) => [`Observation/${o.id ?? ''}`, o]));
 
-/** Every lab result, in the groups it came in, newest first. */
-export function labPanels(
+/** Results no report mentions, one group for each day, newest first. */
+export function looseResults(
   reports: readonly DiagnosticReport[],
   observations: readonly Observation[],
 ): LabPanel[] {
-  const known = byReference(observations);
-  const panels = reports
-    .filter(isListedReport)
-    .map((r) => reportPanel(r, known))
-    .filter((p) => p.results.length > 0);
-
-  // Results no report mentions, one group for each day.
-  const inReport = new Set(panels.flatMap((p) => p.results.map((r) => r.id)));
-  const loose = new Map<string, LabResult[]>();
+  const inReport = new Set(reports.flatMap((r) => (r.result ?? []).map((ref) => ref.reference)));
+  const days = new Map<string, LabResult[]>();
   for (const obs of observations) {
-    const result = inReport.has(obs.id ?? '') ? undefined : labResult(obs);
+    const result = inReport.has(`Observation/${obs.id ?? ''}`) ? undefined : labResult(obs);
     if (result) {
       const day = result.date?.slice(0, 10) ?? '';
-      loose.set(day, [...(loose.get(day) ?? []), result]);
+      days.set(day, [...(days.get(day) ?? []), result]);
     }
   }
-  for (const [day, results] of loose) {
-    const first = results[0];
-    panels.push({
-      id: `day-${day}`,
-      title: results.length === 1 && first ? first.name : 'Lab results',
-      from: [],
-      results,
-      ...(first?.date ? { date: first.date } : {}),
-    });
-  }
-  return panels.sort((a, b) => time(b.date) - time(a.date));
+  return [...days]
+    .map(([day, results]) => {
+      const first = results[0];
+      return {
+        id: `day-${day}`,
+        title: results.length === 1 && first ? first.name : 'Lab results',
+        from: [],
+        results,
+        ...(first?.date ? { date: first.date } : {}),
+      };
+    })
+    .sort((a, b) => time(b.date) - time(a.date));
 }
 
-/** The groups that match a search: all of a group if its title does, else only matching tests. */
-export function searchPanels(panels: readonly LabPanel[], query: string): LabPanel[] {
-  const wanted = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (text: string) => wanted.every((w) => text.toLowerCase().includes(w));
-  return panels.flatMap((p) => {
-    if (matches(p.title)) {
-      return [p];
+/** One test measured in numbers, such as glucose, with all its results from every report. */
+export interface LabTest {
+  id: string;
+  name: string;
+  /** Only when another test here has the same name: what sets this one apart. */
+  fullName?: string;
+  /** Newest first. */
+  results: LabResult[];
+}
+
+const lower = (text: string) => text.trim().toLowerCase();
+const isLoinc = (test: string) => test.startsWith(`${CodeSystems.loinc}|`);
+
+/**
+ * The tests measured in numbers, by name. Results belong together when they have the same LOINC
+ * code. One without a LOINC code joins a test with the same name and unit, if there is only one:
+ * glucose in blood and in urine can share a name, and must never share a chart.
+ */
+export function labTests(observations: readonly Observation[]): LabTest[] {
+  const groups = new Map<string, LabResult[]>();
+  const without: LabResult[] = [];
+  for (const result of observations.flatMap((o) => labResult(o) ?? [])) {
+    if (isLoinc(result.test)) {
+      groups.set(result.test, [...(groups.get(result.test) ?? []), result]);
+    } else {
+      without.push(result);
     }
-    const results = p.results.filter((r) => matches(r.name));
-    return results.length > 0 ? [{ ...p, results }] : [];
+  }
+  const coded = [...groups];
+  for (const result of without) {
+    const same = coded.filter(([, results]) =>
+      results.some(
+        (r) =>
+          r.measuredIn !== undefined &&
+          result.measuredIn !== undefined &&
+          lower(r.name) === lower(result.name) &&
+          lower(r.measuredIn) === lower(result.measuredIn),
+      ),
+    );
+    const key = same.length === 1 && same[0] ? same[0][0] : result.test;
+    groups.set(key, [...(groups.get(key) ?? []), result]);
+  }
+
+  const tests = [...groups].flatMap(([id, all]): LabTest[] => {
+    // Only words, like a pathology report's: nothing to follow over time.
+    if (!all.some((r) => r.measuredIn !== undefined)) {
+      return [];
+    }
+    const results = all.sort((a, b) => time(b.date) - time(a.date));
+    return [{ id, name: results[0]?.name ?? 'Lab test', results }];
   });
+  const names = new Map<string, number>();
+  for (const { name } of tests) {
+    names.set(lower(name), (names.get(lower(name)) ?? 0) + 1);
+  }
+  return tests
+    .map((test) => {
+      const fullName = test.results.find((r) => r.fullName)?.fullName;
+      return fullName && fullName !== test.name && (names.get(lower(test.name)) ?? 0) > 1
+        ? { ...test, fullName }
+        : test;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Every result of one test, newest first. A result in two reports counts once. */
-export function testHistory(panels: readonly LabPanel[], test: string): LabResult[] {
-  const results = panels.flatMap((p) => p.results.filter((r) => r.test === test));
-  return [...new Map(results.map((r) => [r.id, r])).values()].sort(
-    (a, b) => time(b.date) - time(a.date),
-  );
+/** The tests whose name has every word searched for. */
+export function searchTests(tests: readonly LabTest[], query: string): LabTest[] {
+  const wanted = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return tests.filter((t) => {
+    // Under any name a lab gave it: "HbA1c" and "Hemoglobin A1c" can be one test.
+    const names = t.results
+      .flatMap((r) => [r.name, r.fullName ?? ''])
+      .join(' ')
+      .toLowerCase();
+    return wanted.every((w) => names.includes(w));
+  });
 }
 
 export interface LabChart {

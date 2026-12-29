@@ -348,6 +348,8 @@ export const BloodTypes = [
 
 export const SNOMED_SYSTEM = 'http://snomed.info/sct';
 export const CVX_SYSTEM = 'http://hl7.org/fhir/sid/cvx';
+/** National Provider Identifier: in the US, each doctor has one number everywhere. */
+export const NPI_SYSTEM = 'http://hl7.org/fhir/sid/us-npi';
 
 export interface CommonVaccine {
   /** Shown to parents and offered as a suggestion. */

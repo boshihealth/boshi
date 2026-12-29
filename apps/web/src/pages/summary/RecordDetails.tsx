@@ -99,7 +99,22 @@ export function RecordDetails({
         </Stack>
         {resource?.id && <EarlierVersions load={() => loadEntryChanges(medplum, resource)} />}
         {item.copies && item.copies.length > 0 && (
-          <Copies copies={item.copies} onOpenCopy={onOpenCopy} onSeparate={onSeparate} />
+          <>
+            <Copies
+              title="Also reported by"
+              copies={item.copies.filter((c) => c.source !== item.source)}
+              nameOf={(copy) => copy.source ?? 'Another source'}
+              onOpenCopy={onOpenCopy}
+              onSeparate={onSeparate}
+            />
+            <Copies
+              title="Listed again by the same source"
+              copies={item.copies.filter((c) => c.source === item.source)}
+              nameOf={(copy) => formatRecordDate(copy.date) ?? 'No date'}
+              onOpenCopy={onOpenCopy}
+              onSeparate={onSeparate}
+            />
+          </>
         )}
         {onRejoin && <Rejoin onRejoin={onRejoin} />}
         <DetailActions
@@ -118,18 +133,28 @@ export function RecordDetails({
 
 const SAVE_FAILED = "We couldn't save that. Check your connection and try again.";
 
-/** The same record as other sources have it. */
+/** Other records of the same thing. */
 function Copies({
+  title,
   copies,
+  nameOf,
   onOpenCopy,
   onSeparate,
-}: { copies: RecordItem[] } & Pick<RecordActions, 'onOpenCopy' | 'onSeparate'>) {
+}: {
+  title: string;
+  copies: RecordItem[];
+  /** What tells one copy from another. */
+  nameOf: (copy: RecordItem) => string;
+} & Pick<RecordActions, 'onOpenCopy' | 'onSeparate'>) {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState(false);
+  if (copies.length === 0) {
+    return null;
+  }
   return (
     <Stack gap="xs">
       <Text size="xs" c="dimmed" fw={600}>
-        Also reported by
+        {title}
       </Text>
       {copies.map((copy) => (
         <Group key={copy.id} justify="space-between" wrap="nowrap" gap="sm">
@@ -142,7 +167,7 @@ function Copies({
                 onOpenCopy?.(copy);
               }}
             >
-              {copy.source ?? 'Another source'}
+              {nameOf(copy)}
             </Anchor>
             <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
               {[copy.title, copy.detail, copy.hidden && 'Hidden'].filter(Boolean).join(' · ')}
@@ -185,8 +210,7 @@ function Rejoin({ onRejoin }: { onRejoin: () => Promise<void> }) {
   return (
     <Stack gap={4} align="flex-start">
       <Text size="sm" c="dimmed">
-        You said this isn't the same as a similar record from another source, so it's listed on its
-        own.
+        You said this isn't the same as a similar record, so it's listed on its own.
       </Text>
       {error && (
         <Text size="sm" c="red">

@@ -38,7 +38,7 @@ export function LabReportModal({
         )}
         <Text size="xs" c="dimmed">
           This report came without a file, so these are the details that were sent.
-          {panel.results.length > 0 && ' To see a test over time, open it in Labs & Logs.'}
+          {panel.results.length > 0 && ' Tests with numbers are charted over time in Labs & Logs.'}
         </Text>
       </Stack>
     </Modal>

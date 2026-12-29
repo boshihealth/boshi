@@ -12,6 +12,7 @@ import type {
   Reference,
 } from '@medplum/fhirtypes';
 import { conceptName } from '../member/records.ts';
+import { onePerPerson } from './same-provider.ts';
 
 /*
  * The family's doctors and clinics (PRD data model, "Providers"; US Core).
@@ -25,6 +26,8 @@ import { conceptName } from '../member/records.ts';
  *   corrects goes in a PractitionerRole (and office) of the family's own, pointing to the portal's
  *   Practitioner. It holds only what differs, and is shown first; the portal fills in the rest.
  *   A sync finds records by the portal's ids, which the family's never have, so it can't touch them.
+ * - One person can have several Practitioner records, even in one portal. They are shown as one
+ *   provider, worked out each time and not saved (see same-provider.ts).
  */
 
 /** What a parent types in the Add provider form. */
@@ -48,6 +51,8 @@ export const emptyProvider = (): ProviderInput => ({
 export interface Provider {
   /** The Practitioner's id. */
   id: string;
+  /** Other Practitioner records of the same person. */
+  otherIds: string[];
   practitioner: Practitioner;
   role?: PractitionerRole | undefined;
   organization?: Organization | undefined;
@@ -139,7 +144,10 @@ export interface ProviderRecords {
   locations: Location[];
 }
 
-/** Every doctor in the household, keyed by Practitioner id, with their role, clinic and office. */
+/**
+ * Every doctor in the household, with their role, clinic and office, by Practitioner id. One with
+ * several records is under each of their ids; `everyProvider` lists them once.
+ */
 export function providerDirectory(records: ProviderRecords): Map<string, Provider> {
   const orgs = new Map(records.organizations.map((o) => [o.id, o]));
   const locations = new Map(records.locations.map((l) => [l.id, l]));
@@ -185,6 +193,7 @@ export function providerDirectory(records: ProviderRecords): Map<string, Provide
     const family: ProviderDetails = manual || !familyRole ? {} : main.details;
     directory.set(practitioner.id, {
       id: practitioner.id,
+      otherIds: [],
       practitioner,
       role: main.role,
       organization: main.organization,
@@ -198,8 +207,24 @@ export function providerDirectory(records: ProviderRecords): Map<string, Provide
       overlay: manual ? undefined : { family, portal: known },
     });
   }
-  return directory;
+  return new Map(
+    onePerPerson([...directory.values()]).flatMap((p) =>
+      practitionerIds(p).map((id): [string, Provider] => [id, p]),
+    ),
+  );
 }
+
+/** Every Practitioner record of a provider. */
+export const practitionerIds = (provider: Provider) => [provider.id, ...provider.otherIds];
+
+/** Each provider once. */
+export const everyProvider = (directory: ReadonlyMap<string, Provider>) => [
+  ...new Set(directory.values()),
+];
+
+/** Whether any of a provider's records is among these ids. */
+export const isAmong = (provider: Provider, ids: readonly string[]) =>
+  practitionerIds(provider).some((id) => ids.includes(id));
 
 /** Whether the family has added or corrected anything about a doctor from a portal. */
 export const hasFamilyDetails = (provider: Provider) =>
@@ -335,14 +360,14 @@ export function withPractitioner(team: CareTeam, practitioner: Practitioner): Ca
   };
 }
 
-/** The care team without this doctor. An empty team is marked inactive. */
+/** The care team without this doctor, under any of their ids. An empty team is marked inactive. */
 export function withoutPractitioner(
   team: CareTeam,
-  practitionerId: string,
+  ids: readonly string[],
   roles: PractitionerRole[] = [],
 ): CareTeam {
   const participant = (team.participant ?? []).filter(
-    (p) => participantPractitionerId(p, roles) !== practitionerId,
+    (p) => !ids.includes(participantPractitionerId(p, roles) ?? ''),
   );
   return {
     ...team,
@@ -351,24 +376,24 @@ export function withoutPractitioner(
   };
 }
 
-/** The members (by id) whose active care teams include this doctor. */
+/** The members (by id) whose active care teams include this doctor, under any of their ids. */
 export function membersSeeing(
-  practitionerId: string,
+  practitionerIds: readonly string[],
   careTeams: CareTeam[],
   roles: PractitionerRole[] = [],
 ): Set<string> {
-  const ids = new Set<string>();
+  const members = new Set<string>();
   for (const team of careTeams) {
     const patientId = idOf(team.subject, 'Patient');
     if (
       patientId &&
       team.status === 'active' &&
-      careTeamPractitionerIds(team, roles).includes(practitionerId)
+      careTeamPractitionerIds(team, roles).some((id) => practitionerIds.includes(id))
     ) {
-      ids.add(patientId);
+      members.add(patientId);
     }
   }
-  return ids;
+  return members;
 }
 
 /** "Also sees Hana and Kenji" */
@@ -430,7 +455,7 @@ export function providersFromRecords(
   for (const r of refs) {
     const id = r ? participantPractitionerId({ member: r }, roles) : undefined;
     const provider = id ? directory.get(id) : undefined;
-    if (provider && !onTeam.includes(provider.id)) {
+    if (provider && !isAmong(provider, onTeam)) {
       found.set(provider.id, provider);
     }
   }

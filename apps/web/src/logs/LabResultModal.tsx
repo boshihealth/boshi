@@ -7,8 +7,8 @@ import { formatRecordDate } from '../member/records.ts';
 import { changesOf, isWholeHistory, snapshotsOf, VERSION_LIMIT } from '../member/versions.ts';
 import { surfaces } from '../theme.ts';
 import { LabBadges } from './LabRows.tsx';
+import { LabTrend } from './LabTrend.tsx';
 import { CORRECTED, labChart, labView, type LabResult } from './labs.ts';
-import { TrendChart } from './TrendChart.tsx';
 
 /** One lab test over time: a chart when there are numbers to compare, and every result. */
 export function LabResultModal({
@@ -34,7 +34,6 @@ export function LabResultModal({
     return changesOf(snapshotsOf(versions), labView, isWholeHistory(versions));
   };
   const chart = labChart(history);
-  const largest = Math.max(...(chart?.points.map((p) => Math.abs(p.value)) ?? [0]));
 
   return (
     <Modal opened onClose={onClose} title={history[0]?.name} fullScreen={phone} size="lg">
@@ -46,15 +45,7 @@ export function LabResultModal({
         )}
         {chart && (
           <div>
-            <TrendChart
-              points={chart.points}
-              unitLabel={chart.unit}
-              decimals={chart.decimals}
-              color="var(--mantine-color-bark-7)"
-              // Lab values can be tiny, so the scale follows them rather than whole numbers.
-              minSpan={Math.max(largest / 10, 10 ** -chart.decimals)}
-              dateOnly
-            />
+            <LabTrend chart={chart} />
             {chart.leftOut > 0 && (
               <Text size="xs" c="dimmed" mt="xs">
                 {chart.leftOut === 1 ? '1 result is' : `${String(chart.leftOut)} results are`} not

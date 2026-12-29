@@ -1,10 +1,16 @@
+import { SNOMED_SYSTEM } from '@boshi/fhir-model';
 import { isKeptSeparate, localDate } from '@boshi/forms';
 import type { CodeableConcept, Dosage, Resource } from '@medplum/fhirtypes';
-import { conceptName, describeLens, type RecordItem } from './records.ts';
+import { isVisitDiagnosis } from './conditions.ts';
+import { conceptName, describeLens, isFamilyEntered, type RecordItem } from './records.ts';
+import { surelySame } from './surely-same.ts';
 
 /*
  * The same thing reported by two sources (ADR-017), e.g. an allergy the family typed in that a
  * portal sends too. The copies show as one entry, the newest, with the others one tap away.
+ *
+ * A portal can also list one medicine or condition many times: a medicine for every prescription
+ * or refill, a condition for every visit it came up at. Those repeats become one entry first.
  *
  * Worked out each time a list is shown, not saved: an edit, a removal or a new import can never
  * leave a wrong link behind. Strict on purpose. Showing something twice is a nuisance; folding two
@@ -18,14 +24,18 @@ interface Traits {
   name: string;
   /** Code system to the codes the record has in it. */
   codes: Map<string, Set<string>>;
-  /** YYYY-MM-DD, or shorter if that is all the source knows. */
-  date: string | undefined;
+  /** YYYY-MM-DD, or shorter if that is all the source knows. An entry with repeats has several. */
+  dates: (string | undefined)[];
   /** It happened on one day, so without a full date there is no telling. */
   oneDay: boolean;
   /** Over, stopped or not given. */
   past: boolean;
   /** Details that, when both records have them, must be the same. */
   details: Record<string, string | undefined>;
+  /** How much and how often, when the source says so in codes: compared instead of the words. */
+  schedule: string | undefined;
+  /** Of a kind its source lists again and again, e.g. a prescription for every refill. */
+  repeats: boolean;
 }
 
 /** Text to compare: undefined if there is none. */
@@ -53,11 +63,38 @@ function codesOf(concepts: (CodeableConcept | undefined)[]): Map<string, Set<str
 const doseText = (dosage: Dosage[] | undefined) =>
   plain((dosage ?? []).map((d) => d.text ?? '').join(' '));
 
-type About = Pick<Traits, 'date' | 'oneDay'> & {
+/** "1 tablet, 2 times a day" as something to compare; undefined unless all of it is given. */
+function scheduleOf(dosage: Dosage[] | undefined): string | undefined {
+  const parts = (dosage ?? []).map((d) => {
+    const dose = d.doseAndRate?.[0]?.doseQuantity;
+    const repeat = d.timing?.repeat;
+    if (dose?.value === undefined || !repeat?.frequency || !repeat.period || !repeat.periodUnit) {
+      return undefined;
+    }
+    const asNeeded = d.asNeededBoolean === true || d.asNeededCodeableConcept !== undefined;
+    return JSON.stringify([
+      dose.value,
+      plain(dose.unit ?? dose.code),
+      repeat.frequency,
+      repeat.frequencyMax,
+      repeat.period,
+      repeat.periodUnit,
+      repeat.when,
+      repeat.timeOfDay,
+      asNeeded,
+    ]);
+  });
+  return parts.length > 0 && parts.every(Boolean) ? parts.join(' ') : undefined;
+}
+
+type About = Pick<Traits, 'oneDay'> & {
+  date: string | undefined;
   concepts: (CodeableConcept | undefined)[];
   /** When it isn't what the concepts are called. */
   name?: string | undefined;
   details?: Traits['details'];
+  schedule?: string | undefined;
+  repeats?: boolean;
 };
 
 /** What a record is about; undefined for a kind that is never matched. */
@@ -70,6 +107,7 @@ function aboutOf(item: RecordItem, r: Resource): About | undefined {
         concepts: [r.code],
         date: r.onsetDateTime ?? r.onsetPeriod?.start,
         oneDay: false,
+        repeats: true,
       };
     case 'MedicationRequest':
       return {
@@ -78,6 +116,8 @@ function aboutOf(item: RecordItem, r: Resource): About | undefined {
         date: r.dosageInstruction?.[0]?.timing?.repeat?.boundsPeriod?.start ?? r.authoredOn,
         oneDay: false,
         details: { dose: doseText(r.dosageInstruction) },
+        schedule: scheduleOf(r.dosageInstruction),
+        repeats: true,
       };
     case 'MedicationStatement':
       return {
@@ -86,6 +126,8 @@ function aboutOf(item: RecordItem, r: Resource): About | undefined {
         date: r.effectiveDateTime ?? r.effectivePeriod?.start,
         oneDay: false,
         details: { dose: doseText(r.dosage) },
+        schedule: scheduleOf(r.dosage),
+        repeats: true,
       };
     case 'Immunization':
       return {
@@ -141,14 +183,18 @@ function traitsOf(item: RecordItem): Traits | undefined {
   if (!about || !name || UNNAMED.has(name)) {
     return undefined;
   }
+  const source = resource.meta?.source ?? '';
   return {
-    source: resource.meta?.source ?? '',
+    source,
     name,
     codes: codesOf(about.concepts),
-    date: day(about.date),
+    dates: [day(about.date)],
     oneDay: about.oneDay,
     past: item.inactive === true,
     details: about.details ?? {},
+    schedule: about.schedule,
+    // What the family typed in twice, they meant to, or can remove.
+    repeats: about.repeats === true && source !== '' && !isFamilyEntered(resource),
   };
 }
 
@@ -164,72 +210,132 @@ function sameThing(a: Traits, b: Traits): boolean {
   return shared.length > 0 ? shared.every(Boolean) : a.name === b.name;
 }
 
-function sameDate(a: Traits, b: Traits): boolean {
-  if (a.oneDay) {
-    return a.date?.length === 10 && a.date === b.date;
-  }
-  // Something that goes on: many sources don't say since when, or only the year.
-  return !a.date || !b.date || a.date.startsWith(b.date) || b.date.startsWith(a.date);
-}
+const sameDate = (a: Traits, b: Traits) =>
+  a.dates.some((one) =>
+    b.dates.some((other) =>
+      a.oneDay
+        ? one?.length === 10 && one === other
+        : // Something that goes on: many sources don't say since when, or only the year.
+          !one || !other || one.startsWith(other) || other.startsWith(one),
+    ),
+  );
 
 const sameDetails = (a: Traits, b: Traits) =>
-  Object.entries(a.details).every(([key, value]) => {
-    const other = b.details[key];
-    return !value || !other || value === other;
-  });
+  a.schedule && b.schedule
+    ? a.schedule === b.schedule
+    : Object.entries(a.details).every(([key, value]) => {
+        const other = b.details[key];
+        return !value || !other || value === other;
+      });
 
+const sharesSnomedCode = (a: Traits, b: Traits) =>
+  [...(a.codes.get(SNOMED_SYSTEM) ?? [])].some((c) => b.codes.get(SNOMED_SYSTEM)?.has(c));
+
+/** The same thing listed again by its source, on whatever date. */
+const isRepeat = (a: Traits, b: Traits) =>
+  a.repeats &&
+  b.repeats &&
+  a.source === b.source &&
+  a.past === b.past &&
+  sameThing(a, b) &&
+  // One ICD code can cover several conditions, so under another name only a finer code will do.
+  (a.name === b.name || sharesSnomedCode(a, b)) &&
+  sameDetails(a, b);
+
+/** The same thing from two sources. */
 const isSame = (a: Traits, b: Traits) =>
-  // One source listing something twice means it twice.
   a.source !== b.source &&
   a.past === b.past &&
   sameThing(a, b) &&
   sameDate(a, b) &&
   sameDetails(a, b);
 
+/** An item with what to match it by; no traits means it is never matched. */
+interface Entry {
+  item: RecordItem;
+  traits: Traits | undefined;
+}
+
 /**
- * The items of one Summary section with the copies of the same record as one entry. Only a set in
- * which every copy matches every other becomes one: if A could be B or C, but those two differ,
- * all three stay apart.
+ * One source's repeats of the same thing as one entry. Each joins the first set in which it
+ * matches everything, so two doses of one medicine always stay two entries.
  */
-export function withoutCopies(items: RecordItem[]): RecordItem[] {
-  const traits = items.map(traitsOf);
-  const matches = items.map(() => new Set<number>());
-  for (const [i, a] of traits.entries()) {
-    for (let j = i + 1; a && j < traits.length; j++) {
-      const b = traits[j];
-      if (b && isSame(a, b)) {
-        matches[i]?.add(j);
-        matches[j]?.add(i);
-      }
+function withoutRepeats(items: RecordItem[]): Entry[] {
+  const sets: { items: RecordItem[]; traits: Traits[] }[] = [];
+  const entries: (Entry | (typeof sets)[number])[] = [];
+  for (const item of items) {
+    const traits = traitsOf(item);
+    if (!traits?.repeats) {
+      entries.push({ item, traits });
+      continue;
+    }
+    const set = sets.find((s) => s.traits.every((t) => isRepeat(t, traits)));
+    if (set) {
+      set.items.push(item);
+      set.traits.push(traits);
+    } else {
+      const started = { items: [item], traits: [traits] };
+      sets.push(started);
+      entries.push(started);
     }
   }
-  const done = new Set<number>();
-  return items.flatMap((item, i): RecordItem[] => {
-    if (done.has(i)) {
-      return [];
+  return entries.map((entry) => {
+    if ('item' in entry) {
+      return entry;
     }
-    const set = [i, ...(matches[i] ?? [])];
-    const sure = set.every(
-      (n) => matches[n]?.size === set.length - 1 && set.every((m) => m === n || matches[n]?.has(m)),
-    );
-    if (set.length === 1 || !sure) {
-      return [item];
-    }
-    set.forEach((n) => done.add(n));
-    return [asOne(set.flatMap((n) => items[n] ?? []))];
+    const item = asOne(entry.items, byLatest);
+    const main = entry.traits[entry.items.findIndex((i) => i.id === item.id)] ?? entry.traits[0];
+    return {
+      item,
+      traits: main && { ...main, dates: entry.traits.flatMap((t) => t.dates) },
+    };
   });
 }
 
-/** The newest copy the family hasn't hidden, with the others along. */
-function asOne(copies: RecordItem[]): RecordItem {
-  const saved = (item: RecordItem) => Date.parse(item.updated ?? '') || 0;
-  const hidden = (item: RecordItem) => (item.hidden ? 1 : 0);
-  const [main, ...others] = [...copies].sort(
-    (a, b) => hidden(a) - hidden(b) || saved(b) - saved(a),
+/**
+ * The items of one Summary section with the copies of the same record as one entry: first one
+ * source's repeats, then what several sources report.
+ */
+export function withoutCopies(items: RecordItem[]): RecordItem[] {
+  return surelySame(
+    withoutRepeats(items),
+    (a, b) => !!a.traits && !!b.traits && isSame(a.traits, b.traits),
+  ).map((set) =>
+    asOne(
+      set.map((e) => e.item),
+      byLastSaved,
+    ),
   );
+}
+
+type Order = (a: RecordItem, b: RecordItem) => number;
+
+const byLastSaved: Order = (a, b) =>
+  (Date.parse(b.updated ?? '') || 0) - (Date.parse(a.updated ?? '') || 0);
+
+/** Of repeats, a doctor's list of ongoing problems says it better than a visit; then the latest. */
+const byLatest: Order = (a, b) => {
+  const atVisit = ({ resource }: RecordItem) =>
+    resource?.resourceType === 'Condition' && isVisitDiagnosis(resource) ? 1 : 0;
+  const when = (item: RecordItem) => Date.parse(item.date ?? '') || 0;
+  return atVisit(a) - atVisit(b) || when(b) - when(a);
+};
+
+/** The first copy in order that the family hasn't hidden, with the others along. */
+function asOne(entries: RecordItem[], order: Order): RecordItem {
+  const hidden = (item: RecordItem) => (item.hidden ? 1 : 0);
+  const [main, ...rest] = [...entries].sort((a, b) => hidden(a) - hidden(b) || order(a, b));
   if (!main) {
     throw new Error('No copies.');
   }
+  if (rest.length === 0) {
+    return main;
+  }
+  const others = [
+    ...(main.copies ?? []),
+    // An entry that has copies of its own brings them along.
+    ...rest.flatMap(({ copies = [], ...item }): RecordItem[] => [item, ...copies]),
+  ];
   // A warning any source gives must show, e.g. "Severe" when the newest copy doesn't say.
   const badges = [...(main.badges ?? [])];
   for (const badge of others.flatMap((o) => o.badges ?? [])) {
@@ -240,7 +346,7 @@ function asOne(copies: RecordItem[]): RecordItem {
   return {
     ...main,
     copies: others,
-    needsReview: copies.some((c) => c.needsReview),
+    needsReview: [main, ...others].some((c) => c.needsReview),
     ...(badges.length > 0 ? { badges } : {}),
   };
 }
@@ -252,6 +358,11 @@ export function alsoFrom(copy: RecordItem): string {
     ? `also reported by ${source.slice('From '.length)}`
     : `also ${source.charAt(0).toLowerCase()}${source.slice(1)}`;
 }
+
+/** Each other source of an entry, once: "also reported by …". */
+export const otherSources = (item: RecordItem): string[] => [
+  ...new Set((item.copies ?? []).filter((c) => c.source !== item.source).map(alsoFrom)),
+];
 
 /** Every record behind an entry. */
 export const recordsOf = (item: RecordItem): Resource[] =>

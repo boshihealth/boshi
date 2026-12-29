@@ -1,18 +1,33 @@
-import { Accordion, Alert, Button, Card, Group, Loader, Stack, Text } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Card,
+  Group,
+  Loader,
+  SimpleGrid,
+  Stack,
+  Text,
+  Title,
+  UnstyledButton,
+} from '@mantine/core';
+import { IconChevronRight } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { DateFilterNotice } from '../components/DateRangeFilter.tsx';
 import { filterByDate, type DateRange } from '../member/date-filter.ts';
 import { formatRecordDate } from '../member/records.ts';
-import { surfaces } from '../theme.ts';
 import { LabResultModal } from './LabResultModal.tsx';
-import { LabRows } from './LabRows.tsx';
-import { countText, labPanels, searchPanels, testHistory } from './labs.ts';
+import { LabBadges } from './LabRows.tsx';
+import { labChart, labTests, searchTests, type LabChart, type LabTest } from './labs.ts';
+import { LabTrend } from './LabTrend.tsx';
 import { useLabs } from './useLabs.ts';
 
-/** How many reports to show at first, and how many more each time. */
-const PAGE = 10;
+/** How many tests to show at first. */
+const FIRST_FEW = 12;
 
-/** One member's lab results, by report, newest first. Mount with a `key` per member. */
+/**
+ * One member's lab tests that are measured in numbers, such as glucose, each with its own chart
+ * over time. The reports they came in are on Documents. Mount with a `key` per member.
+ */
 export function LabsSection({
   memberId,
   query,
@@ -20,23 +35,16 @@ export function LabsSection({
   onClearDates,
 }: {
   memberId: string;
-  /** The page's search: only reports with a match. */
+  /** The page's search: only tests with a match. */
   query: string;
-  /** Only reports from these days. A single test over time still shows all of its results. */
+  /** Only results from these days. A test that is opened still shows all of its results. */
   dates?: DateRange | undefined;
   onClearDates: () => void;
 }) {
   const labs = useLabs(memberId);
-  const panels = useMemo(
-    () => (labs.status === 'ready' ? labPanels(labs.reports, labs.observations) : []),
-    [labs],
-  );
-  // Back to the first few for another search.
-  const [more, setMore] = useState({ query, limit: PAGE });
-  const limit = more.query === query ? more.limit : PAGE;
-  // Undefined until something is opened or closed: the newest report starts open.
-  const [opened, setOpened] = useState<string[]>();
-  const [test, setTest] = useState<string>();
+  const tests = useMemo(() => (labs.status === 'ready' ? labTests(labs.observations) : []), [labs]);
+  const [showAll, setShowAll] = useState(false);
+  const [openId, setOpenId] = useState<string>();
 
   if (labs.status === 'loading') {
     return <Loader aria-label="Loading lab results" />;
@@ -48,23 +56,34 @@ export function LabsSection({
       </Alert>
     );
   }
-  if (panels.length === 0) {
+  if (tests.length === 0) {
     return (
       <Card>
         <Text c="dimmed">
-          No lab results yet. They come in from a patient portal, which a household admin can
-          connect in Settings. You can upload a paper or PDF lab report under Documents.
+          No lab measurements yet. Tests with numbers, like glucose or cholesterol, come in from a
+          patient portal, which a household admin can connect in Settings. Whole lab reports are
+          under Documents, where you can also upload a paper or PDF one.
         </Text>
       </Card>
     );
   }
 
   const searching = query.trim() !== '';
-  const { shown: found, undated } = filterByDate(searchPanels(panels, query), dates, (p) => p.date);
-  const shown = found.slice(0, limit);
-  const newest = found[0]?.id;
-  // A search opens what it finds, so the matching tests show right away.
-  const open = searching ? shown.map((p) => p.id) : (opened ?? (newest ? [newest] : []));
+  const matching = searchTests(tests, query).map((test) => ({
+    test,
+    inDates: filterByDate(test.results, dates, (r) => r.date),
+  }));
+  const undated = matching.reduce((sum, { inDates }) => sum + inDates.undated, 0);
+  const found = matching
+    .filter(({ inDates }) => inDates.shown.length > 0)
+    .map(({ test, inDates }) => ({
+      test: { ...test, results: inDates.shown },
+      chart: labChart(inDates.shown),
+    }))
+    // Tests with a chart first; each part stays in order of name.
+    .sort((a, b) => Number(!a.chart) - Number(!b.chart));
+  const shown = showAll ? found : found.slice(0, FIRST_FEW);
+  const open = tests.find((t) => t.id === openId);
 
   return (
     <Stack>
@@ -79,7 +98,7 @@ export function LabsSection({
           }
           undated={
             undated > 0
-              ? `${String(undated)} lab ${undated === 1 ? 'report' : 'reports'}`
+              ? `${String(undated)} lab ${undated === 1 ? 'result' : 'results'}`
               : undefined
           }
           onClear={onClearDates}
@@ -87,69 +106,102 @@ export function LabsSection({
       ) : (
         found.length === 0 && <Text c="dimmed">No lab results match "{query.trim()}".</Text>
       )}
-      <Accordion
-        multiple
-        variant="separated"
-        radius="lg"
-        styles={{ item: { background: surfaces.card, borderColor: surfaces.border } }}
-        value={open}
-        onChange={(ids) => {
-          if (!searching) {
-            setOpened(ids);
-          }
-        }}
-      >
-        {shown.map((panel) => (
-          <Accordion.Item key={panel.id} value={panel.id}>
-            <Accordion.Control>
-              <Group justify="space-between" gap="xs" pr="xs">
-                <Text fw={600} style={{ overflowWrap: 'anywhere' }}>
-                  {panel.title}
-                </Text>
-                <Text size="sm" fw={600}>
-                  {formatRecordDate(panel.date) ?? 'No date'}
-                </Text>
-              </Group>
-              <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                {[countText(panel.results), ...panel.from].join(' · ')}
-              </Text>
-            </Accordion.Control>
-            <Accordion.Panel>
-              <LabRows
-                results={panel.results}
-                onOpen={(result) => {
-                  setTest(result.test);
-                }}
-              />
-              {panel.conclusion && (
-                <Text size="sm" mt="sm" style={{ whiteSpace: 'pre-wrap' }}>
-                  <strong>Conclusion:</strong> {panel.conclusion}
-                </Text>
-              )}
-            </Accordion.Panel>
-          </Accordion.Item>
+      <SimpleGrid cols={{ base: 1, sm: 2, xl: 3 }} spacing="md">
+        {shown.map(({ test, chart }) => (
+          <TestCard
+            key={test.id}
+            test={test}
+            chart={chart}
+            onOpen={() => {
+              setOpenId(test.id);
+            }}
+          />
         ))}
-      </Accordion>
-      {found.length > limit && (
+      </SimpleGrid>
+      {found.length > FIRST_FEW && (
         <Button
           variant="default"
           style={{ alignSelf: 'flex-start' }}
           onClick={() => {
-            setMore({ query, limit: limit + PAGE });
+            setShowAll(!showAll);
           }}
         >
-          Show older lab results
+          {showAll ? 'Show fewer tests' : `Show all ${String(found.length)} tests`}
         </Button>
       )}
-      {test !== undefined && (
+      {open && (
         <LabResultModal
-          history={testHistory(panels, test)}
+          history={open.results}
           allDates={dates !== undefined}
           onClose={() => {
-            setTest(undefined);
+            setOpenId(undefined);
           }}
         />
       )}
     </Stack>
+  );
+}
+
+/** One test: its newest result, and its chart once there are two numbers to compare. */
+function TestCard({
+  test,
+  chart,
+  onOpen,
+}: {
+  test: LabTest;
+  chart: LabChart | undefined;
+  onOpen: () => void;
+}) {
+  const [latest] = test.results;
+  if (!latest) {
+    return null;
+  }
+  const count = test.results.length;
+  return (
+    <Card component="section" aria-label={test.name} padding="md">
+      <Stack gap="sm">
+        {/* The chart is left out of the button, so it can be touched to read a point. */}
+        <UnstyledButton onClick={onOpen} aria-label={`${test.name}, all results`}>
+          <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+            <Title order={3} fz="md" style={{ overflowWrap: 'anywhere' }}>
+              {test.name}
+            </Title>
+            <IconChevronRight size={18} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />
+          </Group>
+          {test.fullName && (
+            <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+              {test.fullName}
+            </Text>
+          )}
+          <Group gap="xs" mt={4}>
+            <Text
+              fw={600}
+              size="lg"
+              style={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}
+            >
+              {latest.value}
+            </Text>
+            <LabBadges result={latest} />
+          </Group>
+          <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+            {[
+              formatRecordDate(latest.date) ?? 'No date',
+              latest.range && `Lab's normal range: ${latest.range}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+        </UnstyledButton>
+        {chart ? (
+          <LabTrend chart={chart} height={140} />
+        ) : (
+          <Text size="xs" c="dimmed">
+            {count === 1
+              ? 'One result so far. A chart appears with the next one.'
+              : `${String(count)} results, not enough exact numbers in one unit for a chart.`}
+          </Text>
+        )}
+      </Stack>
+    </Card>
   );
 }

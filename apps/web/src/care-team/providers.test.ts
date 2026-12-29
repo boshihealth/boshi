@@ -131,10 +131,10 @@ describe('care teams', () => {
     ]);
     const both = withPractitioner(withLin, patel);
     expect(careTeamPractitionerIds(both)).toEqual(['lin', 'patel']);
-    const withoutLin = withoutPractitioner(both, 'lin');
+    const withoutLin = withoutPractitioner(both, ['lin']);
     expect(careTeamPractitionerIds(withoutLin)).toEqual(['patel']);
-    expect(withoutPractitioner(withoutLin, 'patel').status).toBe('inactive');
-    expect(withPractitioner(withoutPractitioner(withoutLin, 'patel'), lin).status).toBe('active');
+    expect(withoutPractitioner(withoutLin, ['patel']).status).toBe('inactive');
+    expect(withPractitioner(withoutPractitioner(withoutLin, ['patel']), lin).status).toBe('active');
   });
 
   it("finds the family's own team, not a portal's", () => {
@@ -172,7 +172,7 @@ describe('care teams', () => {
         practitioner: { reference: 'Practitioner/lin' },
       },
     ];
-    expect([...membersSeeing('lin', teams, roles)]).toEqual(['hana', 'kenji']);
+    expect([...membersSeeing(['lin'], teams, roles)]).toEqual(['hana', 'kenji']);
     expect(alsoSeesLabel(['Kenji'])).toBe('Also sees Kenji');
     expect(alsoSeesLabel(['Hana', 'Kenji', 'Maya'])).toBe('Also sees Hana, Kenji and Maya');
     expect(alsoSeesLabel([])).toBeUndefined();

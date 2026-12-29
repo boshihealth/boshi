@@ -9,6 +9,7 @@ import { conceptName } from '../member/records.ts';
 import {
   byReference,
   isListedReport,
+  looseResults,
   reportDate,
   reportFrom,
   reportPanel,
@@ -46,6 +47,10 @@ function reportType(report: DiagnosticReport): CodeableConcept {
   } else if (said.some((s) => LAB.has(s) || /^lab/i.test(s))) {
     code = LAB_REPORT;
   }
+  return documentType(code);
+}
+
+function documentType(code: string | undefined): CodeableConcept {
   const type = DocumentTypes.find((t) => t.code === code);
   return type
     ? {
@@ -74,23 +79,41 @@ export function reportDocument(report: DiagnosticReport): DocumentReference {
   };
 }
 
+/** The same for a day's results that no report mentions. */
+const looseDocument = (panel: LabPanel): DocumentReference => ({
+  resourceType: 'DocumentReference',
+  id: panel.id,
+  status: 'current',
+  type: documentType(LAB_REPORT),
+  description: panel.title,
+  content: [],
+  ...(panel.date ? { context: { period: { start: panel.date } } } : {}),
+});
+
 export interface ReportEntry {
   doc: DocumentReference;
   /** Its results and conclusion, shown when it came without a file. */
   panel: LabPanel;
 }
 
-/** The reports there is something to read in: a file, results or a conclusion. */
+/**
+ * The reports there is something to read in: a file, results or a conclusion. Results that came
+ * without a report are listed by day if any is in words: Labs & Logs only has the numbers.
+ */
 export function reportEntries(
   reports: readonly DiagnosticReport[],
   observations: readonly Observation[],
 ): ReportEntry[] {
   const known = byReference(observations);
-  return reports.filter(isListedReport).flatMap((report) => {
+  const listed = reports.filter(isListedReport).flatMap((report) => {
     const panel = reportPanel(report, known);
     const file = report.presentedForm?.some((a) => a.url ?? a.data);
     return file || panel.results.length > 0 || panel.conclusion
       ? [{ doc: reportDocument(report), panel }]
       : [];
   });
+  const loose = looseResults(reports, observations)
+    .filter((panel) => panel.results.some((r) => r.measuredIn === undefined))
+    .map((panel) => ({ doc: looseDocument(panel), panel }));
+  return [...listed, ...loose];
 }

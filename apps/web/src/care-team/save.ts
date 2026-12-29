@@ -14,9 +14,11 @@ import {
   careTeamPractitionerIds,
   familyCareTeam,
   familyInput,
+  isAmong,
   MANUAL_SOURCE,
   newFamilyCareTeam,
   parsePersonName,
+  practitionerIds,
   providerDirectory,
   specialtyConcept,
   withoutPractitioner,
@@ -177,18 +179,20 @@ export async function setProviderMembers(
   chosenIds: string[],
   members: Patient[],
   careTeams: CareTeam[],
+  /** All the doctor's records, when there are several. */
+  ids: readonly string[] = [practitioner.id ?? ''],
 ): Promise<void> {
   for (const member of members) {
     if (!member.id) {
       continue;
     }
     const team = familyCareTeam(careTeams, member.id);
-    const has = careTeamPractitionerIds(team).includes(practitioner.id ?? '');
+    const has = careTeamPractitionerIds(team).some((id) => ids.includes(id));
     const wants = chosenIds.includes(member.id);
     if (wants && !has) {
       await addToCareTeam(medplum, member, practitioner, team);
-    } else if (!wants && has && team && practitioner.id) {
-      await medplum.updateResource(withoutPractitioner(team, practitioner.id));
+    } else if (!wants && has && team) {
+      await medplum.updateResource(withoutPractitioner(team, ids));
     }
   }
 }
@@ -213,9 +217,9 @@ export async function addToCareTeam(
 export async function removeFromCareTeam(
   medplum: MedplumClient,
   team: CareTeam,
-  practitionerId: string,
+  provider: Provider,
 ): Promise<CareTeam> {
-  return medplum.updateResource(withoutPractitioner(team, practitionerId));
+  return medplum.updateResource(withoutPractitioner(team, practitionerIds(provider)));
 }
 
 /**
@@ -233,9 +237,9 @@ export async function removeFromHousehold(
   for (const team of careTeams) {
     if (
       team.meta?.source === MANUAL_SOURCE &&
-      careTeamPractitionerIds(team, roles).includes(provider.id)
+      isAmong(provider, careTeamPractitionerIds(team, roles))
     ) {
-      await medplum.updateResource(withoutPractitioner(team, provider.id, roles));
+      await medplum.updateResource(withoutPractitioner(team, practitionerIds(provider), roles));
     }
   }
   const familyRoles = roles.filter(

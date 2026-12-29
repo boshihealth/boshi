@@ -91,23 +91,20 @@ async function setup(page: ReactElement) {
 }
 
 describe('Labs on Labs & Logs', () => {
-  it('opens the newest report and shows only this member', async () => {
+  it('has a chart for each test, not the reports', async () => {
     await setup(<LogsPage />);
-    const newest = await screen.findByRole('button', { name: /Lipid panel 2025/ });
-    expect(newest.getAttribute('aria-expanded')).toBe('true');
-    expect(newest.textContent).toContain('2 results, 1 flagged by the lab · City Lab');
-    expect(screen.getByText('162 mg/dL')).toBeDefined();
-    expect(
-      screen.getByRole('button', { name: /Lipid panel 2023/ }).getAttribute('aria-expanded'),
-    ).toBe('false');
-    expect(screen.queryByText('Iron')).toBeNull();
+    const ldl = await screen.findByRole('region', { name: 'LDL' });
+    expect(ldl.textContent).toContain('162 mg/dLHighFeb 1, 2025');
+    expect(ldl.textContent).not.toContain('One result so far');
+    expect(screen.getByRole('region', { name: 'HDL' }).textContent).toContain('One result so far');
+    expect(screen.queryByText(/Lipid panel|Chest X-ray|Iron/)).toBeNull();
     // Weight is still below.
     expect(await screen.findByText(/No weight logged yet/)).toBeDefined();
   }, 20_000);
 
-  it('shows one test over time', async () => {
+  it('shows every result of a test', async () => {
     const { user } = await setup(<LogsPage />);
-    await user.click(await screen.findByRole('button', { name: /LDL.*162/ }));
+    await user.click(await screen.findByRole('button', { name: 'LDL, all results' }));
     const dialog = await screen.findByRole('dialog', { name: 'LDL' });
     expect(
       within(dialog)

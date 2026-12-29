@@ -16,7 +16,7 @@ import {
 import { ANY_TIME, dateRangeOf } from '../../member/date-filter.ts';
 import { useCurrentMember } from '../../members/MemberRoute.tsx';
 
-/** One member's lab results, and their measurements over time (weight for now). */
+/** One member's lab tests and their own measurements (weight for now), as charts over time. */
 export function LogsPage() {
   const member = useCurrentMember();
   const patientId = member.id ?? '';

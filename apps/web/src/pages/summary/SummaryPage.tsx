@@ -24,10 +24,10 @@ import { isHidden, isKeptSeparate, visitKind, type SavedVisit } from '@boshi/for
 import { useState } from 'react';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { ageInYears, formatBirthDate, memberDisplayName } from '../../household.ts';
+import { conditionItems, notedAt } from '../../member/conditions.ts';
 import {
   allergyItem,
   bloodTypeItem,
-  conditionItem,
   currentBloodType,
   immunizationItem,
   isFamilyEntered,
@@ -225,6 +225,7 @@ export function SummaryPage() {
     setForm({ name });
   };
 
+  const conditions = record.conditions.ok ? record.conditions.items : [];
   // Visits, with what was done at each and their notes (both listed with the visit only).
   const visits: SavedVisit[] = record.visits.ok
     ? visitsFrom(
@@ -340,7 +341,7 @@ export function SummaryPage() {
           icon={IconHeartbeat}
           addLabel="Add condition"
           onAdd={open('condition')}
-          items={itemsOf(record.conditions, conditionItem)}
+          items={listed(conditionItems(conditions, visits))}
           error={errorOf(record.conditions)}
           empty="No conditions recorded."
           onOpen={setDetails}
@@ -391,9 +392,10 @@ export function SummaryPage() {
           addLabel="Add visit"
           onAdd={open('visit')}
           items={listed(
-            visits.map((v) =>
-              isHidden(v.encounter) ? { ...visitItem(v), hidden: true } : visitItem(v),
-            ),
+            visits.map((v) => ({
+              ...visitItem(v, notedAt(v, conditions)),
+              ...(isHidden(v.encounter) ? { hidden: true } : {}),
+            })),
           )}
           error={errorOf(record.visits)}
           empty={`No visits yet. Add ${firstName}'s doctor, dentist and therapy visits.`}

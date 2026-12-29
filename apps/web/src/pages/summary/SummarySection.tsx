@@ -16,7 +16,7 @@ import {
 import { IconChevronDown, IconChevronRight, IconPlus, type Icon } from '@tabler/icons-react';
 import { Fragment, useState } from 'react';
 import { formatRecordDate, type BadgeTone, type RecordItem } from '../../member/records.ts';
-import { alsoFrom } from '../../member/same-record.ts';
+import { otherSources } from '../../member/same-record.ts';
 import { surfaces } from '../../theme.ts';
 
 /** How many items a section shows before "Show all". */
@@ -194,7 +194,7 @@ function SummaryRow({ item, onOpen }: { item: RecordItem; onOpen: (item: RecordI
           )}
           {(item.source ?? item.copies) && (
             <Text size="xs" c="dimmed" mt={2}>
-              {[item.source, ...(item.copies ?? []).map(alsoFrom)].filter(Boolean).join(' · ')}
+              {[item.source, ...otherSources(item)].filter(Boolean).join(' · ')}
             </Text>
           )}
         </Box>
