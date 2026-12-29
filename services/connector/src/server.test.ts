@@ -2,7 +2,7 @@ import { AccessPolicyTags } from '@boshi/fhir-model';
 import type { AccessPolicy } from '@medplum/fhirtypes';
 import { createPublicKey, randomBytes, verify, type webcrypto } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import type { Server } from 'node:http';
+import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -241,6 +241,26 @@ const healthSystems = new HealthSystems([
   },
 ]);
 
+/** Posts as a browser that reached Boshi by `host` would. `fetch` doesn't let anyone say that. */
+const postAs = (host: string, url: string, headers: Record<string, string>, body: string) =>
+  new Promise<Response>((resolve, reject) => {
+    const req = request(url, { method: 'POST', headers: { ...headers, host } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => {
+        const received = new Headers();
+        for (const [name, value] of Object.entries(res.headers)) {
+          received.set(name, String(value));
+        }
+        resolve(
+          new Response(Buffer.concat(chunks), { status: res.statusCode ?? 0, headers: received }),
+        );
+      });
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+
 async function start(
   options: { clientId?: string; realClientId?: string; requestsPerMinute?: number } = {},
 ) {
@@ -265,12 +285,15 @@ async function start(
   const as = (token: string) => ({ authorization: `Bearer ${token}` });
   const list = async (token = 'ann') =>
     (await (await call('/connections', { headers: as(token) })).json()) as ConnectionList;
-  const connect = (memberId: string, token = 'ann', portalId = 'test') =>
-    call('/connections', {
-      method: 'POST',
-      headers: { ...as(token), 'content-type': 'application/json' },
-      body: JSON.stringify({ memberId, portalId }),
-    });
+  const signInAt = (at: string, token: string, choice: object) =>
+    postAs(
+      new URL(at).host,
+      `http://127.0.0.1:${String(port)}/api/connector/connections`,
+      { ...as(token), 'content-type': 'application/json' },
+      JSON.stringify(choice),
+    );
+  const connect = (memberId: string, token = 'ann', portalId = 'test', at = WEB) =>
+    signInAt(at, token, { memberId, portalId });
   /** Starts a sign-in as the web app does; returns the portal's address and the browser's cookie. */
   const begin = async (memberId = 'jane', token = 'ann', portalId = 'test') => {
     const response = await connect(memberId, token, portalId);
@@ -295,7 +318,7 @@ async function start(
     expect(location.origin + location.pathname).toBe(`${WEB}/settings`);
     return location.searchParams.get('portal');
   };
-  return { connections, call, as, list, connect, begin, back };
+  return { connections, call, as, list, signInAt, connect, begin, back };
 }
 
 describe('connecting a portal', () => {
@@ -799,11 +822,7 @@ describe('real portals', () => {
     expect(list.connections[0]).toMatchObject({ portalName: 'General Health', sandbox: false });
 
     const again = (token: string) =>
-      app.call('/connections', {
-        method: 'POST',
-        headers: { ...app.as(token), 'content-type': 'application/json' },
-        body: JSON.stringify({ connectionId: list.connections[0]?.id }),
-      });
+      app.signInAt(WEB, token, { connectionId: list.connections[0]?.id });
     const { url: address } = (await (await again('ann')).json()) as { url: string };
     expect(new URL(address).searchParams.get('aud')).toBe(HOSPITAL);
     expect((await again('rae')).status).toBe(404);
@@ -827,6 +846,14 @@ describe('real portals', () => {
 });
 
 describe('who may connect', () => {
+  it('only starts at the address the portal sends people back to', async () => {
+    const app = await start();
+    const response = await app.connect('jane', 'ann', 'test', 'http://192.168.1.20:8105');
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { message: string }).message).toContain(WEB);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
+
   it('needs a signed-in person who is a household admin', async () => {
     const app = await start();
     expect((await app.connect('jane', 'nobody')).status).toBe(401);

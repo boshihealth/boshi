@@ -188,6 +188,14 @@ describe('readConfig', () => {
     });
   });
 
+  it('takes a second address for the home network, if there is one', () => {
+    const homeOrigin = (value: string) =>
+      readConfig({ ...env, BOSHI_ACCOUNTS_HOME_ORIGIN: value }).homeOrigin;
+    expect(homeOrigin('http://192.168.1.20:8105/')).toBe('http://192.168.1.20:8105');
+    expect(homeOrigin('')).toBeUndefined();
+    expect(() => homeOrigin('192.168.1.20')).toThrow(/BOSHI_HOME_ORIGIN/);
+  });
+
   it('turns usage data off for anything but a clear "on"', () => {
     const usageData = (value: string) => readConfig({ ...env, BOSHI_USAGE_DATA: value }).usageData;
     expect(['on', '', 'TRUE'].map(usageData)).toEqual([true, true, true]);

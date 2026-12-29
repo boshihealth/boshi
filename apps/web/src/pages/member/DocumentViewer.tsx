@@ -40,7 +40,7 @@ import {
   VERSION_LIMIT,
   type VersionChange,
 } from '../../member/versions.ts';
-import { base64ToBlob, downloadFile, isOwnFile } from '../../transfer/files.ts';
+import { base64ToBlob, downloadFile, ownFileUrl } from '../../transfer/files.ts';
 import { CcdView } from './CcdView.tsx';
 import { HtmlNote } from './HtmlNote.tsx';
 import { PdfPages } from './PdfPages.tsx';
@@ -141,7 +141,7 @@ export function DocumentViewer({
         blob = base64ToBlob(attachment.data, attachment.contentType ?? 'text/plain');
       } else if (!attachment?.url) {
         throw new Error('no file');
-      } else if (!isOwnFile(medplum, attachment.url)) {
+      } else if (!ownFileUrl(medplum, attachment.url)) {
         // Fetching sends the login along, so never fetch a link to someone else's server.
         if (!run.cancelled) {
           setState({

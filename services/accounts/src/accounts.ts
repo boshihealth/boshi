@@ -48,6 +48,8 @@ export interface Caller {
 
 export interface PasswordLink {
   url: string;
+  /** The same link at the address that works at home without a VPN, if that is another one. */
+  homeUrl?: string;
   /** ISO date-time when the link stops working. */
   expiresAt: string;
 }
@@ -56,6 +58,8 @@ export interface Context {
   api: MedplumApi;
   /** Origin of Boshi's web app, from config. */
   webOrigin: string;
+  /** Its address on the home network, if that is another one. */
+  homeOrigin?: string | undefined;
   now?: () => Date;
 }
 
@@ -339,7 +343,7 @@ export async function sendInvite(
     return {
       kind: 'link',
       membershipId,
-      link: buildLink(ctx.webOrigin, usable.id, usable.secret, input.email, usable.expiresAt ?? ''),
+      link: buildLink(ctx, usable.id, usable.secret, input.email, usable.expiresAt ?? ''),
     };
   }
   return { kind: 'link', membershipId, link: await newPasswordLink(ctx, userRef, 'invite') };
@@ -582,7 +586,7 @@ export async function newPasswordLink(
   if (!request.id) {
     throw new MedplumError(502, 'Medplum did not save the link.');
   }
-  return buildLink(ctx.webOrigin, request.id, request.secret, user.email, expiresAt);
+  return buildLink(ctx, request.id, request.secret, user.email, expiresAt);
 }
 
 async function retirePasswordLinks(api: MedplumApi, userRef: string): Promise<void> {
@@ -599,18 +603,25 @@ async function retirePasswordLinks(api: MedplumApi, userRef: string): Promise<vo
 
 /** Boshi's set-password page, with Medplum's request ID and secret, and the email to sign in with. */
 export function buildLink(
-  webOrigin: string,
+  { webOrigin, homeOrigin }: Pick<Context, 'webOrigin' | 'homeOrigin'>,
   id: string,
   secret: string,
   email: string,
   expiresAt: string,
 ): PasswordLink {
-  const url = new URL(
-    `/setpassword/${encodeURIComponent(id)}/${encodeURIComponent(secret)}`,
-    webOrigin,
-  );
-  url.searchParams.set('email', email);
-  return { url: url.toString(), expiresAt };
+  const at = (origin: string) => {
+    const url = new URL(
+      `/setpassword/${encodeURIComponent(id)}/${encodeURIComponent(secret)}`,
+      origin,
+    );
+    url.searchParams.set('email', email);
+    return url.toString();
+  };
+  return {
+    url: at(webOrigin),
+    ...(homeOrigin && homeOrigin !== webOrigin ? { homeUrl: at(homeOrigin) } : {}),
+    expiresAt,
+  };
 }
 
 function nowOf(ctx: Context): Date {

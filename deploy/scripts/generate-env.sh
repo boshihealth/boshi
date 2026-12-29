@@ -70,4 +70,15 @@ add_signing_key
 
 echo "Created deploy/.env (readable only by you)."
 echo "Your admin login is $admin_email; the password is BOSHI_ADMIN_PASSWORD in deploy/.env."
+
+# Asked only when someone is there to answer, so scripts get the closed setting.
+if [ -t 0 ]; then
+  printf '\nLet phones and computers on your home network open Boshi? [Y/n] '
+  read -r home_network || home_network=n
+  case "$home_network" in
+    [Nn]*) echo "Only this computer, then. To change it later: bash scripts/home-network.sh" ;;
+    *) bash scripts/home-network.sh || echo "Boshi will open on this computer only, for now." ;;
+  esac
+  echo
+fi
 echo "Next: docker compose up -d"

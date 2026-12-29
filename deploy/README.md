@@ -10,7 +10,8 @@ Needs Docker with Compose v2 and about 2 GB of free memory.
 
 ```sh
 cd deploy
-./scripts/generate-env.sh      # creates .env with strong random secrets; asks for your admin email
+./scripts/generate-env.sh      # creates .env with strong random secrets; asks for your admin email,
+                               # and whether your home network may open Boshi
                                # (run it again after updates: it only adds new values, never changes existing ones)
 docker compose up -d --build   # first start takes a few minutes while Medplum sets up its database
 docker compose ps              # wait until medplum-server, accounts, connector and web show "healthy"
@@ -28,17 +29,46 @@ Everything is set in `deploy/.env`; `.env.example` explains each value. Prefer `
 
 If port 8105, 8103 or 3000 is already used on your computer, set `BOSHI_WEB_PORT`, `BOSHI_SERVER_PORT` or `BOSHI_APP_PORT` (and the matching `BOSHI_WEB_ORIGIN` / `BOSHI_SERVER_ORIGIN` / `BOSHI_APP_ORIGIN`).
 
-Browsers only need one address: `BOSHI_WEB_ORIGIN`. To reach Boshi from other devices on your network, set it to the address you type in the browser, and `BOSHI_BIND_ADDRESS=0.0.0.0`. Through an SSH tunnel, forward that one port (8105). Only do this on a network you trust (behind a firewall or VPN), and prefer [HTTPS](#https), which needs neither the tunnel nor `0.0.0.0`.
+## On your home network
+
+Phones and computers on the same Wi-Fi can open Boshi with nothing installed. `generate-env.sh` asks about it; to turn it on later, or after this computer's address changed:
+
+```sh
+bash scripts/home-network.sh          # add an address or name if it can't find yours; --off turns it off
+docker compose up -d
+```
+
+On any phone or computer on your network, type the server's address and the port into the browser. For example:
+
+```
+http://192.168.1.20:8105
+```
+
+The script prints yours. `192.168.1.20` is only an example: use your server's own address, and `8105` unless you changed `BOSHI_WEB_PORT`. Include the `http://`, so the browser doesn't try `https` or search for it instead. On a phone, you can then add Boshi to the home screen.
+
+You don't need Tailscale or any other VPN for this.
+
+- **Give this computer a fixed address** in your router ("DHCP reservation"), or the address can change.
+- **It is plain `http`:** someone else on your Wi-Fi could read what is sent, passwords included. Only use it on a network you trust, with a password. Never forward the port on your router. For more protection, use [HTTPS](#https) at home too.
+- **Only the web app is opened,** on `BOSHI_WEB_BIND_ADDRESS`. The other ports stay on this computer (`BOSHI_BIND_ADDRESS`). Docker opens it past firewalls like `ufw`.
+- **Away from home,** add a VPN such as [Tailscale](#with-tailscale). Both addresses then work side by side, with the same logins: at home without the VPN, elsewhere with it. Each address has its own sign-in, and invites offer a link for either.
+- **Two things need HTTPS:** connecting a patient portal, and setting or changing the backup passphrase (which you can also do on the server itself, at `http://localhost:8105`). See [HTTPS](#https). Portals already connected keep updating.
 
 ## HTTPS
 
-Over plain `http`, anyone on the same network can read what your devices and Boshi send each other. Patient portals also require it for real records. Boshi doesn't make certificates itself: something in front of it does, and passes requests on to port 8105.
+You don't need this to use Boshi at home. Set it up for:
+
+- **Patient portals:** real portals only send records back to an `https` address.
+- **The backup passphrase:** browsers need `https` to set or change it from another device.
+- **Privacy:** over plain `http`, anyone on the same network can read what your devices and Boshi send each other.
+
+Boshi doesn't make certificates itself: something in front of it does, and passes requests on to port 8105.
 
 Boshi is meant for your home network or a VPN. Don't open it to the internet.
 
 ### With Tailscale
 
-[Tailscale](https://tailscale.com) is a VPN for your own devices. Its `serve` command gives this computer an `https://` address that only your devices can reach, and renews the certificate for you. Every device that opens Boshi needs the Tailscale app, signed in to your tailnet (your private Tailscale network).
+[Tailscale](https://tailscale.com) is a VPN for your own devices. Boshi uses it for two things: **reaching Boshi away from home**, and **HTTPS**, for patient portals and the backup passphrase. Its `serve` command gives this computer an `https://` address that only your devices can reach, and renews the certificate for you. Every device that opens Boshi at that address needs the Tailscale app, signed in to your tailnet (your private Tailscale network). At home, devices can do without it: see [On your home network](#on-your-home-network).
 
 1. In Tailscale's admin console, on the **DNS** page, turn on **MagicDNS** and **HTTPS Certificates**. The address of any computer you get a certificate for (here, only the one running Boshi) is then listed publicly and for good, so rename it first if its name says something private. The list shows only the name; it gives nobody access.
 2. Check that nothing is served yet, then turn it on. It stays on after a restart.
@@ -50,7 +80,7 @@ Boshi is meant for your home network or a VPN. Don't open it to the internet.
 
    It prints your address, like `https://<computer>.<tailnet>.ts.net`. If `status` showed something already on port 443, add `--https=8443`; your address then ends in `:8443`.
 
-3. In `deploy/.env`, set `BOSHI_WEB_ORIGIN` to that address, with no `/` at the end. Leave `BOSHI_BIND_ADDRESS` at `127.0.0.1`, so the only way in is through Tailscale.
+3. In `deploy/.env`, set `BOSHI_WEB_ORIGIN` to that address, with no `/` at the end. Leave `BOSHI_BIND_ADDRESS` at `127.0.0.1`. If you had opened Boshi to your home network, run `bash scripts/home-network.sh` again, so that address goes on working next to this one.
 4. `cd deploy && docker compose up -d --build`, then open the new address and sign in again.
 5. If you use patient portals, add `<BOSHI_WEB_ORIGIN>/api/connector/callback` to the redirect addresses of your [app at Epic](EPIC.md).
 
@@ -58,19 +88,19 @@ To turn it off, run `sudo tailscale serve --https=443 off` (or your port) and se
 
 ### With your own domain name
 
-Any reverse proxy with a certificate works, such as [Caddy](https://caddyserver.com). Point it at port 8105 and set `BOSHI_WEB_ORIGIN` to its address. It must keep the `Host` header (with the port, if there is one) and set `X-Forwarded-Proto: https`, or documents won't open; Caddy does both by default. To get a certificate without opening Boshi to the internet, use your DNS provider's "DNS challenge", and point the name at the computer's home or VPN address.
+Any reverse proxy with a certificate works, such as [Caddy](https://caddyserver.com). Point it at port 8105 and set `BOSHI_WEB_ORIGIN` to its address. It should keep the `Host` header (patient portals can't be connected without it) and set `X-Forwarded-Proto: https`; Caddy does both by default. To get a certificate without opening Boshi to the internet, use your DNS provider's "DNS challenge", and point the name at the computer's home or VPN address.
 
 ### Good to know
 
-- **Documents won't open?** Check that `BOSHI_WEB_ORIGIN` has no `/` at the end, then run `docker compose up -d` again.
-- **One address at a time.** Once `BOSHI_WEB_ORIGIN` is the `https` address, documents and portal sign-in don't work through the old one (`http://localhost:8105`, SSH tunnels). Use the new address on every device, and make new invite links: earlier ones point at the old address.
+- **Documents won't open?** Run `docker compose up -d` again, so every service has the same `BOSHI_WEB_ORIGIN`.
+- **Main address:** `BOSHI_WEB_ORIGIN` is where invite links point and patient portals send people back. Boshi also works at any other address that reaches it, except for connecting a portal. After changing it, make new invite links: earlier ones point at the old address.
 - **Sign-in limits are shared.** Behind a proxy, Medplum sees every device as one address, so many sign-in attempts on one device can briefly block sign-in on the others.
 
 ## Web app
 
 `web` serves Boshi's family web app (`apps/web`), built into a small nginx image (`docker compose up -d --build`). It runs as an unprivileged user, on a read-only file system, and forwards `/api/accounts/` to the accounts service, `/api/connector/` to the connector, `/api/backup/` to the backup service, and Medplum's API paths (`/fhir/`, `/auth/`, `/oauth2/`, `/admin/`, `/storage/`, …) to the Medplum server, so browsers only need the web app's address.
 
-- **Address:** `BOSHI_WEB_PORT` (default 8105) on `BOSHI_BIND_ADDRESS`. `BOSHI_WEB_ORIGIN` (default `http://localhost:8105`) is the address family members type; invite and password links point there, and Medplum accepts calls from it.
+- **Address:** `BOSHI_WEB_PORT` (default 8105) on `BOSHI_WEB_BIND_ADDRESS` (default: `BOSHI_BIND_ADDRESS`). `BOSHI_WEB_ORIGIN` (default `http://localhost:8105`) is the main address; `BOSHI_HOME_ORIGIN`, if set, is the one for the home network. Invite and password links point there, and Medplum accepts calls from it.
 - **Medplum's public address is the web app's.** Medplum's `MEDPLUM_BASE_URL` is `BOSHI_WEB_ORIGIN`, so the links it makes (signed file links, sign-in) come back through the web app. Changing `BOSHI_WEB_ORIGIN` needs `docker compose up -d`; anyone signed in signs in again. Port 8103 stays open on this computer for Boshi's own services and the admin app (`BOSHI_SERVER_ORIGIN`).
 - **Staying signed in:** a device stays signed in until two weeks go by without opening Boshi there. On a device other people use, sign out from the settings menu when you're done. Changing your password signs you out on your other devices.
 - **Medplum's own links** (password resets, the "sign in here" line in Medplum invite emails) also open the web app: Medplum's `appBaseUrl` is `BOSHI_WEB_ORIGIN`.

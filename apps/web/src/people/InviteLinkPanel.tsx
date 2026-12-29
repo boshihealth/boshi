@@ -1,4 +1,14 @@
-import { Alert, Button, CopyButton, Group, Stack, Text, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Group,
+  Input,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { useRef, useState } from 'react';
 import type { InviteLink } from './accounts-api.ts';
 
 interface InviteLinkPanelProps {
@@ -14,7 +24,13 @@ interface InviteLinkPanelProps {
 
 /** Shows a one-time link with Copy and Share, and plain instructions for sending it. */
 export function InviteLinkPanel({ link, name, purpose, replaced, onDone }: InviteLinkPanelProps) {
-  const host = new URL(link.url).hostname;
+  // Home first: it needs nothing installed.
+  const [place, setPlace] = useState<'home' | 'away'>('home');
+  const [copiedUrl, setCopiedUrl] = useState<string>();
+  const input = useRef<HTMLInputElement>(null);
+  const url = place === 'home' ? (link.homeUrl ?? link.url) : link.url;
+  const copied = copiedUrl === url;
+  const host = new URL(url).hostname;
   const localOnly = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
   const canShare = typeof navigator.share === 'function';
   const until = formatUntil(link.expiresAt);
@@ -27,31 +43,56 @@ export function InviteLinkPanel({ link, name, purpose, replaced, onDone }: Invit
           ? `${name} opens it, chooses a password, and is in.`
           : `${name} opens it and chooses a new password.`}
       </Text>
+      {link.homeUrl && (
+        <Input.Wrapper
+          label={`Where will ${name} open it?`}
+          description={
+            place === 'home'
+              ? 'On your home Wi-Fi, with nothing to install.'
+              : `Anywhere, once ${name} has your VPN (such as Tailscale) set up and turned on.`
+          }
+        >
+          <SegmentedControl
+            fullWidth
+            mt="xs"
+            aria-label={`Where will ${name} open it?`}
+            data={[
+              { value: 'home', label: 'At home' },
+              { value: 'away', label: 'Through a VPN' },
+            ]}
+            value={place}
+            onChange={(value) => {
+              setPlace(value === 'away' ? 'away' : 'home');
+            }}
+          />
+        </Input.Wrapper>
+      )}
       <TextInput
+        ref={input}
         readOnly
         aria-label="Link"
-        value={link.url}
+        value={url}
         onFocus={(e) => {
           e.currentTarget.select();
         }}
       />
       <Group grow>
-        <CopyButton value={link.url}>
-          {({ copied, copy }) => (
-            <Button
-              variant={copied ? 'light' : 'filled'}
-              color={copied ? 'teal' : undefined}
-              onClick={copy}
-            >
-              {copied ? 'Copied' : 'Copy link'}
-            </Button>
-          )}
-        </CopyButton>
+        <Button
+          variant={copied ? 'light' : 'filled'}
+          color={copied ? 'teal' : undefined}
+          onClick={() => {
+            void copyFrom(input.current).then((done) => {
+              setCopiedUrl(done ? url : undefined);
+            });
+          }}
+        >
+          {copied ? 'Copied' : 'Copy link'}
+        </Button>
         {canShare && (
           <Button
             variant="light"
             onClick={() => {
-              navigator.share({ title: 'Boshi Health', url: link.url }).catch(() => undefined);
+              navigator.share({ title: 'Boshi Health', url }).catch(() => undefined);
             }}
           >
             Share…
@@ -64,8 +105,8 @@ export function InviteLinkPanel({ link, name, purpose, replaced, onDone }: Invit
       </Text>
       {localOnly && (
         <Alert color="yellow" title="This link only works on the Boshi server itself">
-          It starts with “{host}”. Whoever runs your Boshi server can set BOSHI_WEB_ORIGIN to the
-          address your family’s phones use, then you can make the link again.
+          Whoever runs your Boshi server can open it to your home network with
+          deploy/scripts/home-network.sh, then you can make the link again.
         </Alert>
       )}
       <Group justify="flex-end">
@@ -75,6 +116,22 @@ export function InviteLinkPanel({ link, name, purpose, replaced, onDone }: Invit
       </Group>
     </Stack>
   );
+}
+
+/** Copies what is in the field. Browsers offer the clipboard only over HTTPS, not on plain http. */
+async function copyFrom(field: HTMLInputElement | null): Promise<boolean> {
+  if (!field) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(field.value);
+    return true;
+  } catch {
+    field.focus();
+    field.select();
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the only way without HTTPS
+    return document.execCommand('copy');
+  }
 }
 
 function formatUntil(iso: string): string {

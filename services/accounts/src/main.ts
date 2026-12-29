@@ -50,6 +50,7 @@ const server = createAccountsServer({
   updates,
   usage,
   webOrigin: config.webOrigin,
+  homeOrigin: config.homeOrigin,
   log,
 });
 

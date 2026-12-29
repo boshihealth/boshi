@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   AccountsError,
   authorizeCaller,
+  buildLink,
   createInvite,
   listLogins,
   parseInviteRequest,
@@ -418,5 +419,30 @@ describe('listLogins', () => {
     const later: Context = { ...w.ctx, now: () => new Date(NOW.getTime() + 4 * DAY) };
     const cat = (await listLogins(later, caller)).find((l) => l.membershipId === w.cat.id);
     expect(cat?.invite?.expired).toBe(true);
+  });
+});
+
+describe('buildLink', () => {
+  const link = (homeOrigin?: string) =>
+    buildLink(
+      { webOrigin: 'https://boshi.example', homeOrigin },
+      'id',
+      'secret',
+      'a@b.example',
+      '',
+    );
+
+  it('gives the same link at both addresses', () => {
+    const path = '/setpassword/id/secret?email=a%40b.example';
+    expect(link('http://192.168.1.20:8105')).toEqual({
+      url: `https://boshi.example${path}`,
+      homeUrl: `http://192.168.1.20:8105${path}`,
+      expiresAt: '',
+    });
+  });
+
+  it('gives one when there is one address', () => {
+    expect(link()).not.toHaveProperty('homeUrl');
+    expect(link('https://boshi.example')).not.toHaveProperty('homeUrl');
   });
 });

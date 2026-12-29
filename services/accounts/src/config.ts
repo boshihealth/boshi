@@ -10,6 +10,8 @@ export interface Config {
    * request's Host header, so a forged Host can't point a link at another site.
    */
   webOrigin: string;
+  /** The address that works on the home network without a VPN, when webOrigin needs one. */
+  homeOrigin: string | undefined;
   /** Where usage counts wait to be sent (a volume in Compose). */
   dataDir: string;
   /** BOSHI_USAGE_DATA: whether households on this server may send anonymous usage data. */
@@ -36,6 +38,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new ConfigError('BOSHI_ACCOUNTS_PORT must be a port number.');
   }
+  const home = env.BOSHI_ACCOUNTS_HOME_ORIGIN?.trim();
   return {
     medplumUrl: withTrailingSlash(
       parseHttpUrl('BOSHI_ACCOUNTS_MEDPLUM_URL', required('BOSHI_ACCOUNTS_MEDPLUM_URL')).href,
@@ -44,6 +47,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     clientSecret: required('BOSHI_ACCOUNTS_CLIENT_SECRET'),
     webOrigin: parseHttpUrl('BOSHI_ACCOUNTS_WEB_ORIGIN', required('BOSHI_ACCOUNTS_WEB_ORIGIN'))
       .origin,
+    homeOrigin: home ? parseHttpUrl('BOSHI_HOME_ORIGIN', home).origin : undefined,
     dataDir: env.BOSHI_ACCOUNTS_DATA_DIR?.trim() ? env.BOSHI_ACCOUNTS_DATA_DIR.trim() : './data',
     usageData: isOn(env.BOSHI_USAGE_DATA),
     updateCheck: isOn(env.BOSHI_UPDATE_CHECK),

@@ -64,6 +64,22 @@ jobs:
           docker compose up -d --wait --wait-timeout 300
           node test/first-run.ts check
 
+      - name: Open it to the home network, and use it at both addresses
+        run: |
+          bash scripts/home-network.sh
+          docker compose up -d --wait --wait-timeout 300
+          home="$(sed -n 's/^BOSHI_WEB_ORIGIN=//p' .env)"
+          [[ "$home" == http://*:8105 && "$home" != *localhost* ]]
+          BOSHI_TEST_URL="$home" node test/first-run.ts check
+          node test/first-run.ts check
+          # Boshi's other services stay on this computer.
+          if curl -s -m 5 -o /dev/null "${home%:*}:8103/healthcheck"; then
+            echo "Medplum's own port is open to the network"
+            exit 1
+          fi
+          bash scripts/home-network.sh --off
+          docker compose up -d --wait --wait-timeout 300
+
       - name: Make an encrypted backup
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq age

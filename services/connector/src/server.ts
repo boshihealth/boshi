@@ -76,6 +76,15 @@ async function handle(
     };
   }
   if (req.method === 'POST' && path === '/connections') {
+    // The portal sends the person back to webOrigin, and only the browser that started there has
+    // the cookie to finish with.
+    if (hostnameOf(req) !== new URL(webOrigin).hostname) {
+      throw new ConnectorError(
+        409,
+        'other_address',
+        `Patient portals can only be connected at ${webOrigin}. Open Boshi there and try again.`,
+      );
+    }
     const choice = portalChoice(await readJsonBody(req));
     const { url: signInUrl, browser } = await connections.start(bearerToken(req), choice);
     return {
@@ -174,6 +183,15 @@ function errorReply(err: unknown): { status: number; body: unknown } {
 function cookie(webOrigin: string, value: string, maxAgeSeconds: number): string {
   const secure = webOrigin.startsWith('https:') ? '; Secure' : '';
   return `${COOKIE}=${value}; Path=${CALLBACK_PATH}; Max-Age=${String(maxAgeSeconds)}; HttpOnly; SameSite=Lax${secure}`;
+}
+
+/** The name the browser reached Boshi by. The port can differ, as in development. */
+function hostnameOf(req: IncomingMessage): string | undefined {
+  try {
+    return new URL(`http://${req.headers.host ?? ''}`).hostname;
+  } catch {
+    return undefined;
+  }
 }
 
 function readCookie(req: IncomingMessage): string | undefined {

@@ -329,13 +329,13 @@ function SettingsMenu() {
       : `Version ${version}`;
   return (
     <>
-      <Menu position="bottom-end" width={220} radius="lg" shadow="sm">
+      <Menu position="bottom-end" width={270} radius="lg" shadow="sm">
         {/* The dot sits on the round button's edge, for a newer Boshi (see Updates). */}
         <Indicator disabled={!update} size={12} offset={5} withBorder>
           <Menu.Target>
             <ActionIcon
               variant="default"
-              size={40}
+              size={44}
               radius="xl"
               aria-label={`Settings and sign out${update ? '. An update is available' : ''}`}
             >

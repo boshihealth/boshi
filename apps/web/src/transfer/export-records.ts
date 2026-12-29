@@ -18,7 +18,7 @@ import {
 } from '@medplum/core';
 import type { Bundle, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
 import { memberDisplayName } from '../household.ts';
-import { blobToBase64, downloadFile, isOwnFile } from './files.ts';
+import { blobToBase64, downloadFile, ownFileUrl } from './files.ts';
 
 const PAGE = '500';
 const fresh = { cache: 'no-cache' as const };
@@ -147,7 +147,7 @@ function leaveOutLogins(records: Map<string, Resource>): void {
 async function putFilesInside(medplum: MedplumClient, records: Resource[]): Promise<void> {
   const linked = records
     .flatMap(attachmentsOf)
-    .filter((a) => a.url && !a.data && isOwnFile(medplum, a.url));
+    .filter((a) => a.url && !a.data && ownFileUrl(medplum, a.url));
   await inTurns(linked, async (attachment) => {
     let blob: Blob | undefined;
     try {

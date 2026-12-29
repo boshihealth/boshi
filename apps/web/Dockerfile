@@ -35,6 +35,10 @@ FROM nginxinc/nginx-unprivileged:1.30.6-alpine-slim
 
 COPY apps/web/nginx/security-headers.conf /etc/nginx/boshi/security-headers.conf
 COPY apps/web/nginx/default.conf /etc/nginx/conf.d/default.conf
+# The image fills in templates when it starts. /tmp, because Compose makes the rest read-only.
+COPY apps/web/nginx/templates /etc/nginx/templates
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/tmp NGINX_ENVSUBST_FILTER=^BOSHI_WEB_ORIGIN$ \
+  BOSHI_WEB_ORIGIN=http://localhost:8105
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 
 EXPOSE 8080

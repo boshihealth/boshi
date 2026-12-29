@@ -10,7 +10,8 @@
 #   - exact image versions instead of `latest`
 #   - all passwords from .env (Medplum's sample hard-codes them)
 #   - Postgres and Valkey are not published to the host; only the app and API ports are,
-#     and only on BOSHI_BIND_ADDRESS (127.0.0.1 by default)
+#     and only on BOSHI_BIND_ADDRESS (127.0.0.1 by default). Boshi's web app alone can be opened
+#     to the home network (BOSHI_WEB_BIND_ADDRESS)
 #   - the default super admin login is set from .env, so the publicly known default never exists
 #   - public sign-up is off (a family server is invite-only)
 #   - uploaded files are stored in a volume (made writable for Medplum), so they survive updates
@@ -197,6 +198,8 @@ services:
       BOSHI_ACCOUNTS_CLIENT_SECRET: ${BOSHI_SETUP_CLIENT_SECRET:?Set BOSHI_SETUP_CLIENT_SECRET in deploy/.env}
       # Where family members open Boshi: links in invites point here. Not taken from requests.
       BOSHI_ACCOUNTS_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}
+      # Only when the address above is for a VPN: the one that works at home without it.
+      BOSHI_ACCOUNTS_HOME_ORIGIN: ${BOSHI_HOME_ORIGIN:-}
       BOSHI_ACCOUNTS_DATA_DIR: /data
       # Anonymous usage data (see README.md). "off" turns it off for every household here.
       BOSHI_USAGE_DATA: ${BOSHI_USAGE_DATA:-on}
@@ -327,7 +330,8 @@ services:
 
   # Boshi's family web app (apps/web), incl. first-run setup: nginx serves the built app and
   # forwards /api/accounts/, /api/connector/ and /api/backup/ to those services and Medplum's API paths (/fhir/, /auth/, …)
-  # to the Medplum server. Browsers only ever need this one address (BOSHI_WEB_ORIGIN).
+  # to the Medplum server. Browsers only ever need this one port. Its main address is
+  # BOSHI_WEB_ORIGIN, but it works at any other that reaches it.
   web:
     build:
       context: ..
@@ -341,7 +345,12 @@ services:
       accounts:
         condition: service_healthy
     ports:
-      - '${BOSHI_BIND_ADDRESS:-127.0.0.1}:${BOSHI_WEB_PORT:-8105}:8080'
+      # The only port to open to the home network (scripts/home-network.sh); the others stay on
+      # this computer.
+      - '${BOSHI_WEB_BIND_ADDRESS:-${BOSHI_BIND_ADDRESS:-127.0.0.1}}:${BOSHI_WEB_PORT:-8105}:8080'
+    environment:
+      # File links are signed for this address. They open at any other one too.
+      BOSHI_WEB_ORIGIN: ${BOSHI_WEB_ORIGIN:-http://localhost:8105}
     read_only: true
     tmpfs:
       # nginx's pid file and temporary files (the image runs it as an unprivileged user).

@@ -1,0 +1,13 @@
+# Filled in when the container starts, into /tmp (see the Dockerfile), and included by default.conf.
+#
+# Medplum signs file links for one address, BOSHI_WEB_ORIGIN, and checks the signature against the
+# address it is asked at. So file requests always say they came through that one, and documents open
+# at whichever address the browser uses: at home, or through a VPN.
+map "${BOSHI_WEB_ORIGIN}" $boshi_file_scheme {
+    default   http;
+    ~^https:  https;
+}
+map "${BOSHI_WEB_ORIGIN}" $boshi_file_host {
+    default                                     localhost:8105;
+    "~^https?://(?<boshi_origin_host>[^/]+)/*$" $boshi_origin_host;
+}

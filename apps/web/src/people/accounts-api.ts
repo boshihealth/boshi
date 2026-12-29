@@ -23,6 +23,8 @@ const UNREACHABLE =
 /** When an invite or new-password link stops working. */
 export interface InviteLink {
   url: string;
+  /** The same link for the home network, when `url` needs a VPN. */
+  homeUrl?: string;
   /** ISO date-time. */
   expiresAt: string;
 }

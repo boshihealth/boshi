@@ -9,3 +9,11 @@
     font-size: max(1rem, 16px) !important;
   }
 }
+
+/* Menu items big enough for a finger, so it doesn't land on the one above or below. */
+@media (any-pointer: coarse) {
+  .mantine-Menu-item {
+    min-height: 48px;
+    font-size: var(--mantine-font-size-md);
+  }
+}
