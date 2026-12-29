@@ -17,6 +17,13 @@ export interface Credentials {
   password: string;
 }
 
+/**
+ * Asks Medplum to let this device renew the session, which otherwise ends after an hour. It then
+ * lasts until two weeks go by without opening Boshi. Signing out, a new password or email address,
+ * and losing access all still end it.
+ */
+const STAY_SIGNED_IN = { scope: 'openid offline_access' };
+
 /** How a sign-in went: in, or the person is in several households and picks one. */
 export type SignInResult =
   { kind: 'signed-in' } | { kind: 'choose'; login: string; households: HouseholdOption[] };
@@ -35,9 +42,11 @@ export async function startSignIn(
   credentials: Credentials,
   projectId?: string,
 ): Promise<SignInResult> {
-  const response = await medplum.startLogin(
-    projectId ? { ...credentials, projectId } : credentials,
-  );
+  const response = await medplum.startLogin({
+    ...credentials,
+    ...STAY_SIGNED_IN,
+    ...(projectId ? { projectId } : {}),
+  });
   if (response.mfaRequired || response.mfaEnrollRequired) {
     throw new Error('This account uses two-step sign-in, which Boshi does not support yet.');
   }

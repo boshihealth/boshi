@@ -14,12 +14,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App.tsx';
+import { clientFetch } from './client-fetch.ts';
 import { cssVariablesResolver, theme } from './theme.ts';
 
 const medplum = new MedplumClient({
   // The Medplum API, reached through the app's own address: Compose's `web` service and the dev
   // server both forward Medplum's paths to it. VITE_MEDPLUM_BASE_URL can point elsewhere.
   baseUrl: import.meta.env.VITE_MEDPLUM_BASE_URL ?? `${window.location.origin}/`,
+  fetch: clientFetch(),
 });
 
 const root = document.getElementById('root');

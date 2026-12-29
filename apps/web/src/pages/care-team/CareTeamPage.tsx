@@ -31,6 +31,7 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useFreshKey } from '../../components/keep-fresh.ts';
+import { recall, startKeeping } from '../../components/kept.ts';
 import { Modal } from '../../components/Popup.tsx';
 import {
   alsoSeesLabel,
@@ -78,6 +79,8 @@ import { ProviderFormModal } from './ProviderFormModal.tsx';
 
 const firstNameOf = (patient: Patient) =>
   patient.name?.[0]?.given?.[0] ?? memberDisplayName(patient);
+
+const keptAs = (memberId: string) => `care team ${memberId}`;
 
 interface PageData extends CareTeamData {
   memberId: string;
@@ -144,15 +147,17 @@ export function CareTeamPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const keep = startKeeping<PageData>(medplum, keptAs(memberId));
     loadPage(medplum, memberId)
       .then((result) => {
+        keep(result);
         if (!cancelled) {
           setData(result);
           setError(undefined);
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && !recall(medplum, keptAs(memberId))) {
           setError(
             `We couldn't load ${firstName}'s care team. Check your connection and try again.`,
           );
@@ -168,7 +173,7 @@ export function CareTeamPage() {
     setRefreshKey((k) => k + 1);
   };
 
-  const ready = data?.memberId === memberId ? data : undefined;
+  const ready = data?.memberId === memberId ? data : recall<PageData>(medplum, keptAs(memberId));
   const team = ready ? familyCareTeam(ready.careTeams, memberId) : undefined;
   const onTeam = careTeamPractitionerIds(team);
   const everyone = ready ? everyProvider(ready.directory).sort(byName) : [];

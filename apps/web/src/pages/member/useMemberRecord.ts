@@ -16,6 +16,7 @@ import type {
 import { useMedplum } from '@medplum/react-hooks';
 import { useEffect, useState } from 'react';
 import { useFreshKey } from '../../components/keep-fresh.ts';
+import { recall, startKeeping } from '../../components/kept.ts';
 
 /** A list that loaded, or the plain reason it did not. */
 export type Loaded<T> = { ok: true; items: T[] } | { ok: false; error: string };
@@ -102,11 +103,17 @@ export async function loadMemberRecord(medplum: MedplumClient, id: string): Prom
   };
 }
 
+const keptAs = (id: string) => `record ${id}`;
+
+/** Whether every part of a record loaded. */
+const isWhole = (record: MemberRecord) =>
+  Object.values(record).every((part: object) => !('ok' in part) || part.ok);
+
 /** The member's record; `reload` fetches it again, e.g. after adding something. */
 export function useMemberRecord(id: string | undefined) {
   const medplum = useMedplum();
   const [record, setRecord] = useState<MemberRecord>();
-  const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState<{ id: string; error: string }>();
   const [refreshKey, setRefreshKey] = useState(0);
   const freshKey = useFreshKey();
 
@@ -115,16 +122,22 @@ export function useMemberRecord(id: string | undefined) {
       return undefined;
     }
     let cancelled = false;
+    const keep = startKeeping<MemberRecord>(medplum, keptAs(id));
     loadMemberRecord(medplum, id)
       .then((result) => {
+        const whole = isWhole(result);
+        if (whole) {
+          keep(result);
+        }
         if (!cancelled) {
-          setRecord(result);
-          setError(undefined);
+          // Rather all of what was read before than half of it now.
+          setRecord(whole ? result : (recall<MemberRecord>(medplum, keptAs(id)) ?? result));
+          setFailed(undefined);
         }
       })
       .catch(() => {
-        if (!cancelled) {
-          setError('We could not find this family member.');
+        if (!cancelled && !recall(medplum, keptAs(id))) {
+          setFailed({ id, error: 'We could not find this family member.' });
         }
       });
     return () => {
@@ -132,9 +145,10 @@ export function useMemberRecord(id: string | undefined) {
     };
   }, [medplum, id, refreshKey, freshKey]);
 
+  const kept = id ? recall<MemberRecord>(medplum, keptAs(id)) : undefined;
   return {
-    record: record?.patient.id === id ? record : undefined,
-    error,
+    record: record?.patient.id === id ? record : kept,
+    error: failed?.id === id ? failed?.error : undefined,
     reload: () => {
       setRefreshKey((k) => k + 1);
     },

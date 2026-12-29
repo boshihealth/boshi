@@ -43,6 +43,7 @@ describe('SetPasswordPage', () => {
       expect(startLogin).toHaveBeenCalledWith({
         email: 'jane@example.com',
         password: 'blue-kite-42',
+        scope: 'openid offline_access',
       });
     });
     expect(post).toHaveBeenCalledWith('auth/setpassword', {

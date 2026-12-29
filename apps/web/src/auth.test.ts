@@ -40,7 +40,11 @@ describe('startSignIn', () => {
   it('needs only the email and password: logins belong to the server', async () => {
     const { medplum, startLogin } = client(undefined, 'c1');
     expect(await startSignIn(medplum, credentials)).toEqual({ kind: 'signed-in' });
-    expect(startLogin).toHaveBeenCalledWith(credentials);
+    expect(startLogin).toHaveBeenCalledWith({
+      ...credentials,
+      // Without this the session ends after an hour.
+      scope: 'openid offline_access',
+    });
   });
 
   it('goes straight in when the person is in one household (besides the admin project)', async () => {
@@ -77,7 +81,11 @@ describe('startSignIn', () => {
   it('opens a given household directly', async () => {
     const { medplum, startLogin } = client(undefined, 'c1');
     await startSignIn(medplum, credentials, 'p-lee');
-    expect(startLogin).toHaveBeenCalledWith({ ...credentials, projectId: 'p-lee' });
+    expect(startLogin).toHaveBeenCalledWith({
+      ...credentials,
+      scope: 'openid offline_access',
+      projectId: 'p-lee',
+    });
   });
 });
 

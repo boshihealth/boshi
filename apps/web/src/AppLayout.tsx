@@ -34,6 +34,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { useKeepFresh } from './components/keep-fresh.ts';
+import { forgetKept } from './components/kept.ts';
 import { Logo } from './components/Logo.tsx';
 import { UpdatedNotice } from './components/UpdatedNotice.tsx';
 import { knownHouseholds } from './households/households.ts';
@@ -107,6 +108,13 @@ function Shell() {
     // Links the person's records in all their households, and finishes a hand-over to them.
     loadMyHouseholds(medplum).catch(() => undefined);
   }, [medplum]);
+  useEffect(
+    () => () => {
+      // Signed out, or another household was opened.
+      forgetKept(medplum);
+    },
+    [medplum],
+  );
   useKeepFresh();
   const { pathname } = useLocation();
   const { tab } = useWhere();
@@ -376,7 +384,10 @@ function SettingsMenu() {
           <Menu.Item
             leftSection={<IconLogout size={16} />}
             onClick={() => {
-              void medplum.signOut();
+              // Without an answer from the server, at least this device forgets the session.
+              medplum.signOut().catch(() => {
+                medplum.clear();
+              });
               void navigate('/');
             }}
           >

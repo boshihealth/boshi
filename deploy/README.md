@@ -72,6 +72,7 @@ Any reverse proxy with a certificate works, such as [Caddy](https://caddyserver.
 
 - **Address:** `BOSHI_WEB_PORT` (default 8105) on `BOSHI_BIND_ADDRESS`. `BOSHI_WEB_ORIGIN` (default `http://localhost:8105`) is the address family members type; invite and password links point there, and Medplum accepts calls from it.
 - **Medplum's public address is the web app's.** Medplum's `MEDPLUM_BASE_URL` is `BOSHI_WEB_ORIGIN`, so the links it makes (signed file links, sign-in) come back through the web app. Changing `BOSHI_WEB_ORIGIN` needs `docker compose up -d`; anyone signed in signs in again. Port 8103 stays open on this computer for Boshi's own services and the admin app (`BOSHI_SERVER_ORIGIN`).
+- **Staying signed in:** a device stays signed in until two weeks go by without opening Boshi there. On a device other people use, sign out from the settings menu when you're done. Changing your password signs you out on your other devices.
 - **Medplum's own links** (password resets, the "sign in here" line in Medplum invite emails) also open the web app: Medplum's `appBaseUrl` is `BOSHI_WEB_ORIGIN`.
 - **Security headers:** a Content-Security-Policy that allows only the app's own address, no framing, no Referer (links carry one-time secrets), and no sniffing of file types. Its log keeps no query strings, no set-password secrets and no client addresses.
 - **Licences:** the open-source licences of everything bundled into the app are at `/licenses.txt`, linked from **Updates** in the settings (cog) menu.

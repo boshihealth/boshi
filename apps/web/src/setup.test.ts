@@ -97,7 +97,11 @@ describe('runSetup', () => {
     expect(remove).toHaveBeenCalledWith('Practitioner', 'pr-admin');
     // Signs in once, at the end, straight to the finished household.
     expect(startLogin).toHaveBeenCalledTimes(1);
-    expect(startLogin).toHaveBeenCalledWith({ ...credentials, projectId: 'p-home' });
+    expect(startLogin).toHaveBeenCalledWith({
+      ...credentials,
+      scope: 'openid offline_access',
+      projectId: 'p-home',
+    });
     const order = [
       update.mock.invocationCallOrder.at(-1) ?? 0,
       remove.mock.invocationCallOrder[0] ?? 0,

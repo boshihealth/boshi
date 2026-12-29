@@ -18,6 +18,7 @@ import { IconFileText, IconFolderOpen, IconUpload } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useMemo, useState } from 'react';
 import { useFreshKey } from '../../components/keep-fresh.ts';
+import { recall, startKeeping } from '../../components/kept.ts';
 import { ConfirmRemoveModal } from '../../components/ConfirmRemoveModal.tsx';
 import { DateFilterNotice } from '../../components/DateRangeFilter.tsx';
 import { ListFilters } from '../../components/ListFilters.tsx';
@@ -53,6 +54,7 @@ type Loaded =
   { status: 'loading' } | { status: 'error' } | { status: 'ready'; docs: DocumentReference[] };
 
 const LOADING: Loaded = { status: 'loading' };
+const keptAs = (memberId: string) => `documents ${memberId}`;
 
 /** One member's documents as a timeline, newest first, with search and type filters. */
 export function DocumentsPage() {
@@ -74,18 +76,24 @@ export function DocumentsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const keep = startKeeping<Loaded>(medplum, keptAs(memberId));
     readAll(medplum, 'DocumentReference', {
       patient: `Patient/${memberId}`,
       _sort: '-_lastUpdated',
     })
       .then((docs) => {
+        const read: Loaded = { status: 'ready', docs };
+        keep(read);
         if (!cancelled) {
-          setLoaded({ memberId, state: { status: 'ready', docs } });
+          setLoaded({ memberId, state: read });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setLoaded({ memberId, state: { status: 'error' } });
+          setLoaded({
+            memberId,
+            state: recall<Loaded>(medplum, keptAs(memberId)) ?? { status: 'error' },
+          });
         }
       });
     return () => {
@@ -94,7 +102,10 @@ export function DocumentsPage() {
   }, [medplum, memberId, refreshKey, freshKey]);
 
   // Ignore a list that belongs to the member shown before.
-  const state: Loaded = loaded?.memberId === memberId ? loaded.state : LOADING;
+  const state: Loaded =
+    loaded?.memberId === memberId
+      ? loaded.state
+      : (recall<Loaded>(medplum, keptAs(memberId)) ?? LOADING);
   // Test reports from a portal are listed too, though they are another kind of record.
   const labs = useLabs(memberId);
   const reports = useMemo(

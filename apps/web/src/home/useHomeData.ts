@@ -3,6 +3,7 @@ import type { Appointment, Practitioner, Task } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import { useCallback, useEffect, useState } from 'react';
 import { useFreshKey } from '../components/keep-fresh.ts';
+import { recall, startKeeping } from '../components/kept.ts';
 import { toDateString } from './dates.ts';
 
 export interface HomeData {
@@ -12,6 +13,8 @@ export interface HomeData {
   reminders: Task[];
   practitioners: Practitioner[];
 }
+
+const KEPT_AS = 'home';
 
 const reminderCode = `${REMINDER_TASK_CODE.system}|${REMINDER_TASK_CODE.code}`;
 
@@ -25,13 +28,14 @@ export function useHomeData(): {
   reload: () => void;
 } {
   const medplum = useMedplum();
-  const [data, setData] = useState<HomeData>();
+  const [data, setData] = useState(() => recall<HomeData>(medplum, KEPT_AS));
   const [error, setError] = useState<string>();
   const [key, setKey] = useState(0);
   const freshKey = useFreshKey();
 
   useEffect(() => {
     let cancelled = false;
+    const keep = startKeeping<HomeData>(medplum, KEPT_AS);
     const now = new Date();
     const yesterday = toDateString(new Date(now.getTime() - 24 * 3600 * 1000));
     const recent = new Date(now.getTime() - 3 * 24 * 3600 * 1000).toISOString();
@@ -55,17 +59,19 @@ export function useHomeData(): {
       medplum.searchResources('Practitioner', { _count: '200' }, opts),
     ])
       .then(([appointments, open, done, practitioners]) => {
+        const read = {
+          appointments: [...appointments],
+          reminders: [...open, ...done],
+          practitioners: [...practitioners],
+        };
+        keep(read);
         if (!cancelled) {
           setError(undefined);
-          setData({
-            appointments: [...appointments],
-            reminders: [...open, ...done],
-            practitioners: [...practitioners],
-          });
+          setData(read);
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && !recall(medplum, KEPT_AS)) {
           setError(
             err instanceof Error ? err.message : 'Could not load appointments and reminders.',
           );

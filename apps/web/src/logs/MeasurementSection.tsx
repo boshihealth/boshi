@@ -19,6 +19,7 @@ import { useMedplum } from '@medplum/react-hooks';
 import { IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useFreshKey } from '../components/keep-fresh.ts';
+import { recall, startKeeping } from '../components/kept.ts';
 import { ConfirmRemoveModal } from '../components/ConfirmRemoveModal.tsx';
 import { DateFilterNotice } from '../components/DateRangeFilter.tsx';
 import { formatDayTime, parseDateString } from '../home/dates.ts';
@@ -53,6 +54,12 @@ interface MeasurementSectionProps {
   onUnitChange: (unit: string) => void;
 }
 
+interface LoadedEntries {
+  observations: Observation[];
+  /** When they were loaded: the end of the chart's time range. */
+  now: number;
+}
+
 /** The chart's start and end for the chosen dates, never past now. An open start is the first entry. */
 function chartSpan(dates: DateRange, now: number): { from?: number; to: number } {
   const from = dates.from ? parseDateString(dates.from)?.getTime() : undefined;
@@ -76,9 +83,8 @@ export function MeasurementSection({
   onUnitChange,
 }: MeasurementSectionProps) {
   const medplum = useMedplum();
-  const [observations, setObservations] = useState<Observation[]>();
-  // When the entries were loaded: the end of the chart's time range.
-  const [now, setNow] = useState(0);
+  const keptAs = `${type.id} ${patientId}`;
+  const [loaded, setLoaded] = useState(() => recall<LoadedEntries>(medplum, keptAs));
   const [error, setError] = useState<string>();
   const [reload, setReload] = useState(0);
   const freshKey = useFreshKey();
@@ -89,16 +95,18 @@ export function MeasurementSection({
 
   useEffect(() => {
     let cancelled = false;
+    const keep = startKeeping<LoadedEntries>(medplum, keptAs);
     readAll(medplum, 'Observation', measurementSearch(type, patientId))
       .then((results) => {
+        const read = { observations: results, now: Date.now() };
+        keep(read);
         if (!cancelled) {
           setError(undefined);
-          setObservations(results);
-          setNow(Date.now());
+          setLoaded(read);
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && !recall(medplum, keptAs)) {
           setError(
             err instanceof Error ? err.message : `Could not load ${type.label.toLowerCase()}.`,
           );
@@ -107,14 +115,15 @@ export function MeasurementSection({
     return () => {
       cancelled = true;
     };
-  }, [medplum, type, patientId, refreshKey, reload, freshKey]);
+  }, [medplum, type, patientId, keptAs, refreshKey, reload, freshKey]);
 
   if (error) {
     return <Alert color="red">{error}</Alert>;
   }
-  if (!observations) {
+  if (!loaded) {
     return <Loader />;
   }
+  const { observations, now } = loaded;
 
   const unitLabel = unitOf(type, unit)?.label ?? unit;
   const every = toPoints(type, observations, unit);

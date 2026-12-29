@@ -14,6 +14,7 @@ import { SummaryPage } from './pages/summary/SummaryPage.tsx';
 import { ImportExportPage } from './pages/settings/ImportExportPage.tsx';
 import { SettingsPage } from './pages/settings/SettingsPage.tsx';
 import { UpdatesPage } from './pages/settings/UpdatesPage.tsx';
+import { ReconnectPage } from './pages/ReconnectPage.tsx';
 import { SetupPage } from './pages/SetupPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 
@@ -37,7 +38,16 @@ export function App() {
       <Routes>
         {/* Where an invited parent chooses their password. */}
         <Route path="/setpassword/:id/:secret" element={<SetPasswordPage />} />
-        <Route path="*" element={<SignInPage onFirstRun={setSetupCredentials} />} />
+        <Route
+          path="*"
+          element={
+            medplum.getActiveLogin() ? (
+              <ReconnectPage />
+            ) : (
+              <SignInPage onFirstRun={setSetupCredentials} />
+            )
+          }
+        />
       </Routes>
     );
   }
