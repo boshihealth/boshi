@@ -22,7 +22,7 @@
     "@fontsource/source-code-pro": "5.3.2",
     "@mantine/core": "8.3.18",
     "@mantine/dates": "8.3.18",
-    "@mantine/hooks": "8.3.18",
+    "@mantine/hooks": "9.9.2",
     "@mantine/notifications": "8.3.18",
     "@mantine/spotlight": "8.3.18",
     "@medplum/core": "5.3.1",
