@@ -28,7 +28,7 @@
     "@medplum/core": "5.3.1",
     "@medplum/react": "5.3.1",
     "@medplum/react-hooks": "5.3.1",
-    "@tabler/icons-react": "3.61.0",
+    "@tabler/icons-react": "3.62.0",
     "dayjs": "1.11.23",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
