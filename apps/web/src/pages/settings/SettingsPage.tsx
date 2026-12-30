@@ -1,6 +1,7 @@
 import { Stack, Text, Title } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState } from 'react';
+import { myPatientId } from '../../households/linked.ts';
 import { canChangeSettings } from '../../settings/household.ts';
 import { AboutServer } from './AboutServer.tsx';
 import { FamilySettings } from './FamilySettings.tsx';
@@ -12,7 +13,7 @@ import { UsageDataSettings } from './UsageDataSettings.tsx';
 
 /**
  * The household's settings in one place (ADR-016). Only household admins can change them; what is
- * someone's own (their login, their households) is there for everyone.
+ * someone's own (their login, their households, their patient portal) is there for everyone.
  */
 export function SettingsPage() {
   const medplum = useMedplum();
@@ -40,7 +41,7 @@ export function SettingsPage() {
           }}
         />
       )}
-      {canEdit && <PatientPortals key={`portals-${String(familyKey)}`} />}
+      {(canEdit || myPatientId(medplum)) && <PatientPortals key={`portals-${String(familyKey)}`} />}
       <SettingsSection>
         <PeopleSettings key={`users-${String(familyKey)}`} />
       </SettingsSection>

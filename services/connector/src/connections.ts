@@ -23,6 +23,20 @@ import {
 import type { Connection, RecordKind, Store, StoreData } from './store.ts';
 import { syncRecords, type SyncProgress, type SyncResult } from './sync.ts';
 
+/**
+ * Who is asking. A household admin manages every member's portals; anyone else, only the portals
+ * of their own record.
+ */
+interface Caller {
+  householdId: string;
+  /** Set for someone who isn't an admin: the only member whose portals they may touch. */
+  onlyMemberId?: string;
+}
+
+const mayUse = (caller: Caller, c: Pick<Connection, 'householdId' | 'memberId'>) =>
+  c.householdId === caller.householdId &&
+  (!caller.onlyMemberId || c.memberId === caller.onlyMemberId);
+
 /** A refusal with a message that can be shown to the person as it is. */
 export class ConnectorError extends Error {
   readonly status: number;
@@ -149,14 +163,17 @@ export class Connections {
   }
 
   async list(token: string): Promise<ConnectionList> {
-    const householdId = await this.authorize(token);
+    const caller = await this.authorize(token);
     const { store, epicTestClientId, epicClientId } = this.options;
+    if (!caller.onlyMemberId) {
+      await this.prepareLogin(token, caller.householdId);
+    }
     return {
       ready: !!store && !!(epicTestClientId ?? epicClientId),
       testPortal: !!store && !!epicTestClientId,
       realPortals: !!store && !!epicClientId,
       connections: (store?.read().connections ?? [])
-        .filter((c) => c.householdId === householdId)
+        .filter((c) => mayUse(caller, c))
         .map((c) => summarize(c, this.syncs.get(c.id))),
     };
   }
@@ -172,9 +189,13 @@ export class Connections {
    * that ties the sign-in to this browser.
    */
   async start(token: string, choice: PortalChoice): Promise<{ url: string; browser: string }> {
-    const householdId = await this.authorize(token);
+    const caller = await this.authorize(token);
+    const { householdId } = caller;
     const { medplum, store } = this.options;
-    const { memberId, fhirUrl, portalName } = this.chosen(householdId, choice);
+    const { memberId, fhirUrl, portalName } = this.chosen(caller, choice);
+    if (caller.onlyMemberId && memberId !== caller.onlyMemberId) {
+      throw new ConnectorError(403, 'forbidden', 'You can only connect your own patient portal.');
+    }
     const clientId = this.clientIdFor(fhirUrl);
     if (!store || !this.logins || !clientId) {
       throw new ConnectorError(
@@ -186,11 +207,11 @@ export class Connections {
       );
     }
     refuseMixing(store.read(), memberId, fhirUrl);
-    // Checked with the admin's own rights: the member must be in the household they run.
+    // Checked with the person's own rights: the member must be in their household.
     if (!(await medplum.readPatient(token, memberId))) {
       throw new ConnectorError(404, 'no_member', 'That family member wasn’t found.');
     }
-    const limited = await this.logins.ensure(token, householdId);
+    const limited = await this.connectorLogin(token, caller);
     if (!(await medplum.readPatient(limited, memberId))) {
       throw new Error('The connector login cannot see the member.');
     }
@@ -233,13 +254,13 @@ export class Connections {
    * earlier connection, never from the request.
    */
   private chosen(
-    householdId: string,
+    caller: Caller,
     choice: PortalChoice,
   ): Pick<Connection, 'memberId' | 'fhirUrl' | 'portalName'> {
     if ('connectionId' in choice) {
       const earlier = this.options.store
         ?.read()
-        .connections.find((c) => c.id === choice.connectionId && c.householdId === householdId);
+        .connections.find((c) => c.id === choice.connectionId && mayUse(caller, c));
       if (!earlier) {
         throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
       }
@@ -274,9 +295,9 @@ export class Connections {
   }
 
   async disconnect(token: string, id: string): Promise<void> {
-    const householdId = await this.authorize(token);
+    const caller = await this.authorize(token);
     const { store } = this.options;
-    const mine = (c: Connection) => c.id === id && c.householdId === householdId;
+    const mine = (c: Connection) => c.id === id && mayUse(caller, c);
     if (!store?.read().connections.some(mine)) {
       throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
     }
@@ -293,7 +314,10 @@ export class Connections {
 
   /** The household is being deleted: drops its portals, and the connector's own login there. */
   async forgetHousehold(token: string): Promise<void> {
-    const householdId = await this.authorize(token);
+    const { householdId, onlyMemberId } = await this.authorize(token);
+    if (onlyMemberId) {
+      throw new ConnectorError(403, 'forbidden', 'Only a household admin can do this.');
+    }
     for (const [state, signIn] of this.pending) {
       if (signIn.householdId === householdId) {
         this.pending.delete(state);
@@ -322,11 +346,9 @@ export class Connections {
    * `list` tells how it is going. Asking again while it runs changes nothing.
    */
   async sync(token: string, id: string): Promise<void> {
-    const householdId = await this.authorize(token);
+    const caller = await this.authorize(token);
     const { store, medplum } = this.options;
-    const connection = store
-      ?.read()
-      .connections.find((c) => c.id === id && c.householdId === householdId);
+    const connection = store?.read().connections.find((c) => c.id === id && mayUse(caller, c));
     if (!store || !this.logins || !connection) {
       throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
     }
@@ -344,11 +366,10 @@ export class Connections {
     if (!(await medplum.readPatient(token, connection.memberId))) {
       throw new ConnectorError(404, 'no_member', 'That family member wasn’t found.');
     }
-    // Also brings the login's limits up to date, while an admin is here to do it.
-    await this.logins.ensure(token, householdId);
+    await this.connectorLogin(token, caller);
     await store.update((data) => {
       const saved = data.connections.find((c) => c.id === id);
-      // Only for the person this admin saw: another sign-in may have come in between.
+      // Only for the person who was seen: another sign-in may have come in between.
       if (saved?.portalPatientId === connection.portalPatientId) {
         saved.approvedAt ??= new Date(this.now()).toISOString();
         rememberKind(data, saved);
@@ -359,9 +380,9 @@ export class Connections {
 
   /** Turns nightly updates on or off for one connection. */
   async setNightly(token: string, id: string, on: boolean): Promise<void> {
-    const householdId = await this.authorize(token);
+    const caller = await this.authorize(token);
     const { store } = this.options;
-    const mine = (c: Connection) => c.id === id && c.householdId === householdId;
+    const mine = (c: Connection) => c.id === id && mayUse(caller, c);
     if (!store?.read().connections.some(mine)) {
       throw new ConnectorError(404, 'not_found', 'That connection is already gone.');
     }
@@ -701,20 +722,64 @@ export class Connections {
     return 'updating';
   }
 
-  /** Checks the caller's own Medplum token: a person who is an admin of the token's household. */
-  private async authorize(token: string): Promise<string> {
+  /** Households whose connector login an admin has checked since the service started. */
+  private readonly prepared = new Set<string>();
+
+  /**
+   * The connector's limited login, working. Only an admin's rights can make it (or bring its limits
+   * up to date after an update), so anyone else uses the one already there.
+   */
+  private async connectorLogin(token: string, caller: Caller): Promise<string> {
+    const { householdId } = caller;
+    const login = caller.onlyMemberId
+      ? await this.logins?.signIn(householdId)
+      : await this.logins?.ensure(token, householdId);
+    if (!login) {
+      throw new ConnectorError(
+        409,
+        'not_prepared',
+        'Patient portals aren’t ready for your household yet. Ask a household admin to open Boshi once, then try again.',
+      );
+    }
+    return login;
+  }
+
+  /**
+   * Makes the household's connector login as soon as an admin is around, so that others can connect
+   * their own portals later. Not being able to is no reason to show nothing: connecting tries again.
+   */
+  private async prepareLogin(token: string, householdId: string): Promise<void> {
+    const { store, epicTestClientId, epicClientId } = this.options;
+    // Once after each start, which also covers an update that changed the login's limits.
+    if (!store || !(epicTestClientId ?? epicClientId) || this.prepared.has(householdId)) {
+      return;
+    }
+    try {
+      await this.logins?.ensure(token, householdId);
+      this.prepared.add(householdId);
+    } catch {
+      this.options.log?.('connector login: could not be made yet');
+    }
+  }
+
+  /** Checks the caller's own Medplum token: a person in a household. */
+  private async authorize(token: string): Promise<Caller> {
     const me = token ? await this.options.medplum.me(token) : undefined;
     if (!me) {
       throw new ConnectorError(401, 'unauthorized', 'Please sign in again.');
     }
-    if (!me.userRef.startsWith('User/') || !me.admin || me.superAdminProject) {
-      throw new ConnectorError(
-        403,
-        'forbidden',
-        'Only a household admin can manage patient portals.',
-      );
+    const isPerson = me.userRef.startsWith('User/') && !me.superAdminProject;
+    if (isPerson && me.admin) {
+      return { householdId: me.projectId };
     }
-    return me.projectId;
+    if (isPerson && me.memberId) {
+      return { householdId: me.projectId, onlyMemberId: me.memberId };
+    }
+    throw new ConnectorError(
+      403,
+      'forbidden',
+      'Only a household admin can manage patient portals.',
+    );
   }
 
   private async portal<T>(call: () => Promise<T>): Promise<T> {

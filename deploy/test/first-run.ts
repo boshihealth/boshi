@@ -43,6 +43,13 @@ async function signIn(
 
 const openTab = (page: Page, name: string) => page.getByRole('link', { name }).last().click();
 
+/** Signing in opens the person's own record; Home is one tap from there. */
+async function fromOwnRecordToHome(page: Page): Promise<void> {
+  await page.waitForURL(/\/members\/[^/]+\/summary/);
+  await openTab(page, 'Home');
+  await page.getByText('Quick log').waitFor();
+}
+
 async function setUp(page: Page): Promise<void> {
   await signIn(page);
   const next = () => page.getByRole('button', { name: 'Next' }).click();
@@ -93,7 +100,7 @@ async function uploadPhoto(page: Page, title: string): Promise<void> {
 
 async function check(page: Page): Promise<void> {
   await signIn(page);
-  await page.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(page);
   await page.getByText('Doe Family').first().waitFor();
 
   await openTab(page, 'Labs & Logs');
@@ -134,7 +141,7 @@ function expectThat(ok: boolean, what: string): void {
 
 async function deleteJohn(page: Page): Promise<void> {
   await signIn(page);
-  await page.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(page);
   await page.getByRole('button', { name: /Change who you're looking at/ }).click();
   await page.getByRole('menuitem', { name: /John/ }).click();
   await page.waitForURL(/\/members\/[^/]+\/summary/);
@@ -182,7 +189,7 @@ async function deleteJohn(page: Page): Promise<void> {
 
 async function secondHousehold(page: Page): Promise<void> {
   await signIn(page);
-  await page.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(page);
   await page.goto(`${url}/settings`);
   await page.getByRole('button', { name: 'Add new household' }).click();
   const dialog = page.getByRole('dialog');
@@ -260,7 +267,7 @@ async function openLink(link: string, password: string): Promise<Page> {
   await theirs.getByLabel('New password').fill(password);
   await theirs.getByLabel('Type it again').fill(password);
   await theirs.getByRole('button', { name: 'Save and sign in' }).click();
-  await theirs.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(theirs);
   return theirs;
 }
 
@@ -276,7 +283,7 @@ async function manageHouseholds(page: Page): Promise<void> {
   await letSignInsRest(page);
   await signIn(page);
   await page.getByRole('button', { name: /Lee Family/ }).click();
-  await page.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(page);
   await openSettings(page);
   await page.getByRole('button', { name: 'Add new household' }).click();
   await dialog.getByText('For someone else').click();
@@ -317,7 +324,7 @@ async function manageHouseholds(page: Page): Promise<void> {
   // Only the first household is left, so Boshi doesn't ask which.
   const again = await newPage();
   await signIn(again);
-  await again.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(again);
   await again.getByText('Doe Family').first().waitFor();
   await again.context().close();
   console.log('handed over the second household');
@@ -335,7 +342,7 @@ async function changeLogin(page: Page): Promise<void> {
 
   await letSignInsRest(page);
   await signIn(page);
-  await page.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(page);
   await page.goto(`${url}/settings`);
   await fixInvite(page);
 
@@ -371,7 +378,7 @@ async function changeLogin(page: Page): Promise<void> {
   await signIn(page, old);
   await page.getByText('Email or password is invalid').waitFor();
   await signIn(page, { email, password });
-  await page.getByText('Quick log').waitFor();
+  await fromOwnRecordToHome(page);
   console.log('the old login stopped working, and the new one works');
 
   await deleteHousehold(page, 'Doe Family');

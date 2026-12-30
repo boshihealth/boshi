@@ -23,6 +23,8 @@ export interface Me {
   userRef: string;
   projectId: string;
   admin: boolean;
+  /** The family member this login belongs to, if it is linked to one. */
+  memberId: string | undefined;
   /** The token is for Medplum's own Super Admin project, not a household. */
   superAdminProject: boolean;
 }
@@ -53,7 +55,11 @@ export class Medplum {
     try {
       body = await this.request<{
         project?: { id?: string; superAdmin?: boolean };
-        membership?: { admin?: boolean; user?: { reference?: string } };
+        membership?: {
+          admin?: boolean;
+          user?: { reference?: string };
+          profile?: { reference?: string };
+        };
       }>(token, 'GET', 'auth/me');
     } catch (err) {
       if (err instanceof MedplumError && (err.status === 401 || err.status === 403)) {
@@ -70,6 +76,7 @@ export class Medplum {
       userRef,
       projectId,
       admin: body.membership?.admin === true,
+      memberId: /^Patient\/(.+)$/.exec(body.membership?.profile?.reference ?? '')?.[1],
       superAdminProject: body.project?.superAdmin === true,
     };
   }

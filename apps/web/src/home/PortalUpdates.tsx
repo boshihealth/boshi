@@ -3,6 +3,7 @@ import { useMedplum } from '@medplum/react-hooks';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { memberDisplayName } from '../household.ts';
+import { myPatientId } from '../households/linked.ts';
 import { useMembers } from '../members/MembersContext.tsx';
 import { loadConnections } from '../portals/connector-api.ts';
 import { canChangeSettings } from '../settings/household.ts';
@@ -21,15 +22,18 @@ interface OldRecords {
   at?: string;
 }
 
-/** Tells household admins whose portal records are old, or need a new portal sign-in. */
+/**
+ * Says whose portal records are old, or need a new portal sign-in: the whole household's to an
+ * admin, and to anyone else only their own (the connector service sends nothing more).
+ */
 export function PortalUpdates() {
   const medplum = useMedplum();
   const { members = [] } = useMembers();
   const [old, setOld] = useState<OldRecords[]>([]);
-  const admin = canChangeSettings(medplum);
+  const mayHavePortals = canChangeSettings(medplum) || !!myPatientId(medplum);
 
   useEffect(() => {
-    if (!admin) {
+    if (!mayHavePortals) {
       return;
     }
     let cancelled = false;
@@ -54,7 +58,7 @@ export function PortalUpdates() {
     return () => {
       cancelled = true;
     };
-  }, [medplum, admin]);
+  }, [medplum, mayHavePortals]);
 
   const lines = old.flatMap(({ id, memberId, portalName, at }) => {
     const member = members.find((m) => m.id === memberId);

@@ -13,6 +13,7 @@ import { useMedplum } from '@medplum/react-hooks';
 import { useState, type SyntheticEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { signIn } from '../../auth.ts';
+import { landingPath } from '../../members/MembersContext.tsx';
 import {
   ASK_FOR_NEW_LINK,
   friendlySetPasswordError,
@@ -72,7 +73,7 @@ export function SetPasswordPage() {
     }
     try {
       await signIn(medplum, { email: email.trim(), password });
-      void navigate('/', { replace: true });
+      void navigate(landingPath(medplum), { replace: true });
     } catch {
       setSavedButNotSignedIn(true);
       setBusy(false);

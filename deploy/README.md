@@ -138,7 +138,7 @@ To check it is running: `docker compose ps accounts` (should be healthy) and `do
 
 ## Connector service (patient portals)
 
-`connector` (`services/connector`) signs in to patient portals that use Epic's MyChart, and brings records in when a household admin chooses **Bring in records** under **Settings → Patient portals**. Records from a portal can be hidden, but not edited or removed one by one: deleting a family member, in **Settings → Family**, deletes all of theirs.
+`connector` (`services/connector`) signs in to patient portals that use Epic's MyChart, and brings records in when someone chooses **Bring in records** under **Settings → Patient portals**. A household admin can do this for any family member; anyone else with their own login can connect, update and disconnect their own portal, and sees no one else's. Records from a portal can be hidden, but not edited or removed one by one: deleting a family member, in **Settings → Family**, deletes all of theirs.
 
 There are two kinds of portal, each with its own client ID from Epic:
 
@@ -152,10 +152,10 @@ To turn it on:
 3. `cd deploy && docker compose up -d --build`
 
 - **Staying signed in:** after a sign-in, Boshi makes a key for that one connection and asks the portal to accept it. If the portal does, new records go on coming in for as long as the person allowed on the portal's page. If not, the sign-in lasts about an hour, and new records come in after each new sign-in. `docker compose logs connector` (in `deploy`) says which it was.
-- **Nightly updates:** connections that stay signed in update once a night, each at its own time between 08:00 and 10:00 UTC, which is night all over the mainland US. If the server was off, they catch up when it starts. If a portal isn't answering, Boshi tries twice more, an hour apart, then waits for the next night. If the portal has ended the sign-in, Boshi stops, and Home and Settings ask an admin to sign in again. **Update every night** in **Settings → Patient portals** turns it off for one connection. A connection belongs to the household: it goes on even if the admin who made it leaves.
+- **Nightly updates:** connections that stay signed in update once a night, each at its own time between 08:00 and 10:00 UTC, which is night all over the mainland US. If the server was off, they catch up when it starts. If a portal isn't answering, Boshi tries twice more, an hour apart, then waits for the next night. If the portal has ended the sign-in, Boshi stops, and Home and Settings ask an admin, or the person whose portal it is, to sign in again. **Update every night** in **Settings → Patient portals** turns it off for one connection. A connection belongs to the household: it goes on even if the admin who made it leaves.
 - **List of hospitals and clinics:** `services/connector/src/health-systems.json`, made from Epic's public list, so searches never leave your server. To refresh it, run `npm run update-health-systems -w @boshi/connector` and rebuild.
 - **Portal tokens and keys** are encrypted (AES-256-GCM) in the `connector-data` volume, never in Medplum. The key is `BOSHI_CONNECTOR_KEY` in `.env`; without it the tokens can't be read, and everyone connects their portals again.
-- **Limited login:** the first time an admin connects a portal in a household, the service makes itself a Medplum login there with that admin's rights. It can read, add and update health records, but not delete them, and can't reach logins, access policies or settings. In Medplum's admin app it is the client called "Boshi connector". The service never holds the super-admin client.
+- **Limited login:** the first time an admin opens Boshi in a household (with portals set up on the server), the service makes itself a Medplum login there with that admin's rights. Until then, others are asked to have an admin open Boshi once. It can read, add and update health records, but not delete them, and can't reach logins, access policies or settings. In Medplum's admin app it is the client called "Boshi connector". The service never holds the super-admin client.
 - **Port:** `BOSHI_CONNECTOR_PORT` (default 8106) on `BOSHI_BIND_ADDRESS`; browsers reach it at `/api/connector` through the `web` service.
 - **Problems:** `docker compose logs connector` gives the reason a portal sign-in failed, without codes, tokens or names.
 

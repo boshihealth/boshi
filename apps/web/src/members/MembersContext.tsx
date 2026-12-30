@@ -1,3 +1,4 @@
+import type { MedplumClient } from '@medplum/core';
 import type { Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react-hooks';
 import {
@@ -11,6 +12,7 @@ import {
 } from 'react';
 import { useFreshKey } from '../components/keep-fresh.ts';
 import { memberDisplayName } from '../household.ts';
+import { myPatientId } from '../households/linked.ts';
 
 /** The member tabs, in the order the navigation shows them. Home is family-wide and not one of them. */
 export const MEMBER_TABS = ['summary', 'documents', 'logs', 'care-team'] as const;
@@ -22,7 +24,10 @@ interface MembersState {
   error: string | undefined;
   /** Loads the list again, e.g. after adding a member. */
   refresh: () => void;
-  /** The member last looked at, so the member tabs open on them; falls back to the first member. */
+  /**
+   * The member last looked at, so the member tabs open on them; falls back to the signed-in
+   * person's own record, then the first member.
+   */
   currentMemberId: string | undefined;
   setCurrentMemberId: (id: string) => void;
 }
@@ -96,8 +101,9 @@ export function MembersProvider({ children }: { children: ReactNode }) {
     [key],
   );
 
-  const currentMemberId =
-    members?.find((m) => m.id === stored)?.id ?? (members ? members[0]?.id : stored);
+  const own = myPatientId(medplum);
+  const find = (id: string | undefined) => members?.find((m) => m.id === id)?.id;
+  const currentMemberId = members ? (find(stored) ?? find(own) ?? members[0]?.id) : stored;
 
   const value = useMemo(
     () => ({ members, error, refresh, currentMemberId, setCurrentMemberId }),
@@ -113,6 +119,12 @@ export function useMembers(): MembersState {
     throw new Error('useMembers must be used inside MembersProvider');
   }
   return state;
+}
+
+/** Where signing in leads: the person's own record, or Home for a login without one. */
+export function landingPath(medplum: MedplumClient): string {
+  const own = myPatientId(medplum);
+  return own ? memberTabPath('summary', own) : '/';
 }
 
 /** Stands in for a member's ID in links made before the family has loaded. */

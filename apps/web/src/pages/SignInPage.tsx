@@ -12,6 +12,7 @@ import {
 } from '@mantine/core';
 import { useMedplum } from '@medplum/react-hooks';
 import { useState, type SyntheticEvent } from 'react';
+import { useNavigate } from 'react-router';
 import {
   finishSignIn,
   startSignIn,
@@ -21,6 +22,7 @@ import {
 } from '../auth.ts';
 import { Logo } from '../components/Logo.tsx';
 import { HouseholdChoice } from '../households/HouseholdChoice.tsx';
+import { landingPath } from '../members/MembersContext.tsx';
 
 interface SignInPageProps {
   /** Called with the credentials when the server has no household yet, so setup can use them. */
@@ -31,6 +33,7 @@ type Choosing = Extract<SignInResult, { kind: 'choose' }>;
 
 export function SignInPage({ onFirstRun }: SignInPageProps) {
   const medplum = useMedplum();
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
@@ -50,6 +53,8 @@ export function SignInPage({ onFirstRun }: SignInPageProps) {
         setPassword('');
       } else if (medplum.getProject()?.name === SUPER_ADMIN_PROJECT_NAME) {
         onFirstRun({ email, password });
+      } else {
+        void navigate(landingPath(medplum), { replace: true });
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Sign-in failed.';
@@ -73,6 +78,7 @@ export function SignInPage({ onFirstRun }: SignInPageProps) {
     setError(undefined);
     try {
       await finishSignIn(medplum, choosing.login, household.membershipId, choosing.households);
+      void navigate(landingPath(medplum), { replace: true });
     } catch {
       // The sign-in step can run out while the list is open; start again from the password.
       setChoosing(undefined);

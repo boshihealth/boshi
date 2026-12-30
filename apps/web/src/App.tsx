@@ -7,6 +7,7 @@ import { SUPER_ADMIN_PROJECT_NAME, type Credentials } from './auth.ts';
 import { HomePage } from './pages/HomePage.tsx';
 import { SetPasswordPage } from './pages/invite/SetPasswordPage.tsx';
 import { MemberRoute } from './members/MemberRoute.tsx';
+import { landingPath } from './members/MembersContext.tsx';
 import { CareTeamPage } from './pages/care-team/CareTeamPage.tsx';
 import { DocumentsPage } from './pages/documents/DocumentsPage.tsx';
 import { LogsPage } from './pages/logs/LogsPage.tsx';
@@ -78,6 +79,8 @@ export function App() {
         <Route path="settings" element={<SettingsPage />} />
         <Route path="import-export" element={<ImportExportPage />} />
         <Route path="updates" element={<UpdatesPage />} />
+        {/* Still on the invite link just after choosing a password: on to their own record. */}
+        <Route path="setpassword/*" element={<Navigate to={landingPath(medplum)} replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

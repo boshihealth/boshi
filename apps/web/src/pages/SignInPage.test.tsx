@@ -1,6 +1,7 @@
 import { MockClient } from '@medplum/mock';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../test-utils.tsx';
 import { SignInPage } from './SignInPage.tsx';
@@ -63,5 +64,28 @@ describe('SignInPage', () => {
       expect(processCode).toHaveBeenCalledWith('c1');
     });
     expect(screen.queryByText('Which household?')).toBeNull();
+  });
+
+  it('opens the person’s own record', async () => {
+    const medplum = new MockClient();
+    vi.spyOn(medplum, 'startLogin').mockResolvedValue({ login: 'l1', code: 'c1' });
+    vi.spyOn(medplum, 'processCode').mockResolvedValue({} as never);
+    vi.spyOn(medplum, 'getProfile').mockReturnValue({
+      resourceType: 'Patient',
+      id: 'sam',
+    });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<SignInPage onFirstRun={() => undefined} />} />
+        <Route path="/members/sam/summary" element={<p>Sam’s summary</p>} />
+      </Routes>,
+      { medplum },
+    );
+    await user.type(screen.getByLabelText(/Email/), 'sam@example.com');
+    await user.type(screen.getByLabelText(/Password/), 'blue-kite-42');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Sam’s summary')).toBeDefined();
   });
 });

@@ -85,6 +85,31 @@ beforeEach(() => {
 });
 
 describe('PatientPortals', () => {
+  it('lets someone who isn’t an admin connect only their own record', async () => {
+    vi.mocked(loadConnections).mockResolvedValue(empty);
+    vi.mocked(searchPortals).mockResolvedValue([]);
+    vi.mocked(startConnection).mockResolvedValue('https://portal.test/authorize');
+    const medplum = new MockClient();
+    const sam = await medplum.createResource<Patient>({
+      resourceType: 'Patient',
+      name: [{ given: ['Sam'], family: 'Doe' }],
+    });
+    vi.spyOn(medplum, 'getProfile').mockReturnValue(sam);
+    vi.spyOn(medplum, 'isProjectAdmin').mockReturnValue(false);
+    renderWithProviders(
+      <MembersProvider>
+        <PatientPortals />
+      </MembersProvider>,
+      { medplum, url: '/settings' },
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect a portal' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect a portal' }));
+    expect(screen.getByText('Connect your own patient portal, like MyChart.')).toBeDefined();
+    expect(dialog.queryByRole('textbox', { name: 'Family member' })).toBeNull();
+    expect(dialog.getByText(/Household admins, .* can see the records/)).toBeDefined();
+  });
+
   it('sends the chosen member to the portal', async () => {
     vi.mocked(startConnection).mockResolvedValue('https://portal.test/authorize');
     const { jane } = await show(empty);

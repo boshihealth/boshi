@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router';
 import { Modal } from '../../components/Popup.tsx';
 import { memberDisplayName } from '../../household.ts';
 import { useMembers } from '../../members/MembersContext.tsx';
+import { myPatientId } from '../../households/linked.ts';
 import {
   bringInRecords,
   disconnectPortal,
@@ -24,6 +25,7 @@ import { ConnectionCard } from './ConnectionCard.tsx';
 import { PortalPicker } from './PortalPicker.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 import { countUse } from '../../settings/usage.ts';
+import { canChangeSettings } from '../../settings/household.ts';
 
 /** What the connector service says when the portal sends the person back (/settings?portal=…). */
 const RESULTS: Record<string, { color: string; text: string }> = {
@@ -50,10 +52,15 @@ const errorText = (err: unknown) =>
 /** How often to look while records are coming in. */
 const POLL_MS = 2000;
 
-/** Connecting members to their patient portals. Household admins only. */
+/**
+ * Connecting members to their patient portals: any member for a household admin, and only their
+ * own record for anyone else.
+ */
 export function PatientPortals() {
   const medplum = useMedplum();
   const { members = [] } = useMembers();
+  const own = canChangeSettings(medplum) ? undefined : myPatientId(medplum);
+  const choices = own ? members.filter((m) => m.id === own) : members;
   const [params, setParams] = useSearchParams();
   // Kept after the address is cleaned up, so reloading the page doesn't say it again.
   const [result] = useState(() => RESULTS[params.get('portal') ?? '']);
@@ -161,7 +168,11 @@ export function PatientPortals() {
   return (
     <SettingsSection
       title="Patient portals"
-      description="Connect a family member’s patient portal, like MyChart."
+      description={
+        own
+          ? 'Connect your own patient portal, like MyChart.'
+          : 'Connect a family member’s patient portal, like MyChart.'
+      }
     >
       {result && <Alert color={result.color}>{result.text}</Alert>}
       {list && !list.ready && (
@@ -189,7 +200,7 @@ export function PatientPortals() {
           {error?.at === c.id && <Alert color="red">{error.text}</Alert>}
         </Stack>
       ))}
-      {list?.ready && members.length > 0 && (
+      {list?.ready && choices.length > 0 && (
         <Group>
           <Button
             variant="default"
@@ -204,7 +215,8 @@ export function PatientPortals() {
       )}
       {choosing && list && (
         <ConnectModal
-          members={members}
+          members={choices}
+          only={own}
           list={list}
           busy={busy === 'connect'}
           onClose={() => {
@@ -222,6 +234,8 @@ export function PatientPortals() {
 
 interface ConnectModalProps {
   members: Patient[];
+  /** The one member this person may connect, if they aren't an admin. */
+  only: string | undefined;
   list: ConnectionList;
   busy: boolean;
   onClose: () => void;
@@ -229,8 +243,8 @@ interface ConnectModalProps {
 }
 
 /** Asks whose portal it is and which one, and says what happens next. */
-function ConnectModal({ members, list, busy, onClose, onConnect }: ConnectModalProps) {
-  const [who, setWho] = useState<string | null>(null);
+function ConnectModal({ members, only, list, busy, onClose, onConnect }: ConnectModalProps) {
+  const [who, setWho] = useState<string | null>(only ?? null);
   const [portal, setPortal] = useState<Portal>();
   const [missing, setMissing] = useState(false);
   const isTest = portal?.id === TEST_PORTAL_ID;
@@ -245,16 +259,18 @@ function ConnectModal({ members, list, busy, onClose, onConnect }: ConnectModalP
       withCloseButton={!busy}
     >
       <Stack>
-        <Select
-          label="Family member"
-          placeholder="Choose"
-          value={who}
-          onChange={setWho}
-          error={missing && !who ? 'Choose a family member.' : undefined}
-          allowDeselect={false}
-          disabled={busy}
-          data={members.map((m) => ({ value: m.id ?? '', label: memberDisplayName(m) }))}
-        />
+        {!only && (
+          <Select
+            label="Family member"
+            placeholder="Choose"
+            value={who}
+            onChange={setWho}
+            error={missing && !who ? 'Choose a family member.' : undefined}
+            allowDeselect={false}
+            disabled={busy}
+            data={members.map((m) => ({ value: m.id ?? '', label: memberDisplayName(m) }))}
+          />
+        )}
         <PortalPicker
           value={portal}
           onChange={setPortal}
@@ -275,7 +291,8 @@ function ConnectModal({ members, list, busy, onClose, onConnect }: ConnectModalP
         ) : (
           <Text size="sm" c="dimmed">
             You’ll sign in on the portal’s own page, then come back here. Boshi never sees the
-            password. No records come in until you’ve checked it’s the right person.
+            password. No records come in until you’ve checked it’s the right person. Household
+            admins, and anyone else given access, can see the records it brings in.
           </Text>
         )}
         <Group justify="flex-end">

@@ -26,9 +26,10 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 /** Stands in for both Medplum and the portal, as one `fetch`. All names and values are made up. */
 class FakeNetwork {
   /** Admin and member tokens, with the household each is for. */
-  people: Record<string, { household: string; admin: boolean; user?: string }> = {
+  people: Record<string, { household: string; admin: boolean; user?: string; member?: string }> = {
     ann: { household: 'doe', admin: true },
     bob: { household: 'doe', admin: false },
+    sam: { household: 'doe', admin: false, member: 'sam' },
     rae: { household: 'roe', admin: true },
     bot: { household: 'doe', admin: true, user: 'ClientApplication/x' },
   };
@@ -79,7 +80,11 @@ class FakeNetwork {
     if (url.pathname === '/auth/me') {
       return json({
         project: { id: household },
-        membership: { admin: person?.admin, user: { reference: person?.user ?? `User/${token}` } },
+        membership: {
+          admin: person?.admin,
+          user: { reference: person?.user ?? `User/${token}` },
+          ...(person?.member && { profile: { reference: `Patient/${person.member}` } }),
+        },
       });
     }
     const patient = /^\/fhir\/R4\/Patient\/(.+)$/.exec(url.pathname)?.[1];
@@ -227,7 +232,8 @@ afterEach(async () => {
     }
   });
   server = undefined;
-  await rm(dir, { recursive: true, force: true });
+  // A background update may still be writing its last file.
+  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const healthSystems = new HealthSystems([
@@ -854,13 +860,40 @@ describe('who may connect', () => {
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
-  it('needs a signed-in person who is a household admin', async () => {
+  it('needs a signed-in admin, or someone with a record of their own', async () => {
     const app = await start();
     expect((await app.connect('jane', 'nobody')).status).toBe(401);
     expect((await app.connect('jane', 'bob')).status).toBe(403);
     expect((await app.connect('jane', 'bot')).status).toBe(403);
     expect((await app.call('/connections')).status).toBe(401);
     expect(network.clients.size).toBe(0);
+  });
+
+  it('lets someone who isn’t an admin connect their own record, and no one else’s', async () => {
+    const app = await start();
+    // Only an admin can make the connector's login.
+    const early = await app.connect('sam', 'sam');
+    expect(early.status).toBe(409);
+    expect(((await early.json()) as { message: string }).message).toContain('admin');
+    expect(network.clients.size).toBe(0);
+    // An admin looking is enough to make it.
+    await app.call('/connections', { headers: { authorization: 'Bearer ann' } });
+    expect(network.clients.size).toBe(1);
+    expect((await app.connect('jane', 'sam')).status).toBe(403);
+    expect((await app.connect('sam', 'sam')).status).toBe(200);
+  });
+
+  it('shows and lets someone change only their own connections', async () => {
+    const app = await start();
+    const { cookie, state } = await app.begin();
+    await app.back({ state, code: 'good-code' }, cookie);
+    const janes = (await app.list()).connections[0]?.id ?? '';
+    expect((await app.list('sam')).connections).toEqual([]);
+    const sam = { authorization: 'Bearer sam' };
+    const as = (path: string, method: string) => app.call(path, { method, headers: sam });
+    expect((await as(`/connections/${janes}/sync`, 'POST')).status).toBe(404);
+    expect((await as(`/connections/${janes}`, 'DELETE')).status).toBeLessThan(500);
+    expect((await app.list()).connections).toHaveLength(1);
   });
 
   it('only connects members of the admin’s own household', async () => {
